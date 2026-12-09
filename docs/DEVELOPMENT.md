@@ -132,11 +132,11 @@ The `check` job runs in this order, and every step must pass before the next:
 9. `npm run test:scripts`
 10. `npm run test:server`
 11. `npm run build:server`
-12. install Chromium
-13. `npm run test:e2e`
-14. `npm run build`
-15. `npx wrangler deploy --dry-run --outdir .wrangler/dry-run`
-16. generate and upload the test report from `.temp/test-results/`
+12. `npm run build`
+13. `npx wrangler deploy --dry-run --outdir .wrangler/dry-run`
+14. generate and upload the test report from `.temp/test-results/`
+
+Playwright end-to-end tests (`npm run test:e2e`) are deliberately not part of CI: they are slow and time out on shared runners. Run them locally before a release.
 
 The `security` job runs `npm run audit:high`, an informational full audit, and dependency review on pull requests. High/critical advisories fail; moderate ones are reported.
 

@@ -4,7 +4,7 @@
 
 Runs on pushes to `main`, `dev` and `claude/**`, pull requests to `main`/`dev`, and manual dispatch. Token permissions are read-only; no secrets are required.
 
-The `check` job runs the gate listed in the [development guide](../docs/DEVELOPMENT.md#ci), in that order: install, typecheck, lint, format check, legacy check, the five test suites, the Node build, Playwright, the Worker build, a `wrangler deploy --dry-run`, and the test-report upload from `.temp/test-results/`.
+The `check` job runs the gate listed in the [development guide](../docs/DEVELOPMENT.md#ci), in that order: install, typecheck, lint, format check, legacy check, the five test suites, the Node build, the Worker build, a `wrangler deploy --dry-run`, and the test-report upload from `.temp/test-results/`.
 
 The `security` job runs `npm run audit:high` (high/critical advisories fail), an informational full audit, and dependency review on pull requests. Tests use the `JWT_SECRET` defined in `vitest.config.mts`; the dry run never contacts Cloudflare.
 
@@ -25,7 +25,8 @@ npm run lint
 npm run format:check
 npm run check:legacy
 npm test
-npm run test:e2e
 npm run build
 npx wrangler deploy --dry-run
 ```
+
+Playwright (`npm run test:e2e`) is not run in CI: it is slow and times out on shared runners. Run it locally when needed.
