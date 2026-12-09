@@ -331,9 +331,10 @@ describe('providers + rclone: every operation', () => {
 			const listed = await (await admin('GET', '/api/admin/storages')).text();
 			expect(listed).not.toContain('SECRET');
 			expect(listed).not.toContain('AKIA');
-			// Name-only edit preserves binding; absolute root is refused.
+			// Name-only edit preserves binding; a leading slash is read as relative, an escaping root is refused.
 			expect((await admin('PATCH', '/api/admin/storages/arc', { name: 'Archive' })).status).toBe(200);
-			expect((await admin('PATCH', '/api/admin/storages/arc', { root: '/absolute' })).status).toBe(400);
+			expect((await admin('PATCH', '/api/admin/storages/arc', { root: '/absolute' })).status).toBe(200);
+			expect((await admin('PATCH', '/api/admin/storages/arc', { root: '../escape/' })).status).toBe(400);
 			// WebDAV needs both user+pass or a token.
 			expect((await admin('POST', '/api/admin/storages', { id: 'nas', type: 'webdav', endpoint: 'https://nas.test/dav/' })).status).toBe(
 				201,

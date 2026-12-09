@@ -133,8 +133,7 @@ function parseEntries(managed: StorageConfigEntry[] = [], runtime?: RuntimeServi
 				(key) => entry[key] !== undefined && typeof entry[key] !== 'string',
 			) ||
 			(entry.pathStyle !== undefined && typeof entry.pathStyle !== 'boolean') ||
-			(entry.readOnly !== undefined && typeof entry.readOnly !== 'boolean') ||
-			(entry.capabilities !== undefined && (typeof entry.capabilities !== 'object' || entry.capabilities === null));
+			(entry.readOnly !== undefined && typeof entry.readOnly !== 'boolean');
 		if (badField) {
 			parsed.push({
 				info: {
@@ -217,15 +216,16 @@ function parseEntries(managed: StorageConfigEntry[] = [], runtime?: RuntimeServi
 				root,
 			});
 		} else {
-			// WebDAV capabilities are only what the deployment verified and declared
-			const declared = entry.capabilities ?? {};
+			// Every WebDAV feature is tried and degrades when the server does not offer it: a ranged read that
+			// answers 200 is a full read, COPY/MOVE answering 405/501 fall back to a streamed copy, a directory
+			// MOVE that is refused goes through the directory queue. Nothing is declared by the owner.
 			const capabilities: StorageCapabilities = {
 				...UNAVAILABLE_CAPABILITIES,
 				writable: !readOnly,
-				rangeRead: declared.rangeRead === true,
-				nativeCopy: declared.nativeCopy === true,
-				nativeMove: declared.nativeMove === true,
-				nativeDirectoryMove: declared.nativeMove === true,
+				rangeRead: true,
+				nativeCopy: true,
+				nativeMove: true,
+				nativeDirectoryMove: true,
 				recursiveOperations: false,
 				maxSingleUploadBytes: LIMITS.maxSmallFileBytes,
 				maxFileBytes: LIMITS.maxMultipartFileBytes,

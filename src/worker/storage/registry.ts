@@ -25,7 +25,6 @@ export interface StorageConfigEntry {
 	/** OAuth linking for an rclone remote (preset name, or custom endpoints). Never a secret. */
 	readOnly?: boolean;
 	pathStyle?: boolean;
-	capabilities?: { nativeCopy?: boolean; nativeMove?: boolean; rangeRead?: boolean };
 }
 
 /** Inline credential field names accepted from the Owner; values stay server-side. */

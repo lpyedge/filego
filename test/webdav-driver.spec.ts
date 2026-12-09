@@ -147,6 +147,14 @@ describe('WebDavDriverImpl', () => {
 		expect(move?.headers.get('Destination')).toBe('https://dav.example.com/dav/personal/Docs/a.txt');
 	});
 
+	it('reports a server without COPY or MOVE as unsupported, so the caller can stream the bytes instead', async () => {
+		for (const status of [405, 501]) {
+			stubFetch(async (entry) => (entry.method === 'PROPFIND' ? new Response('missing', { status: 404 }) : new Response('', { status })));
+			await expect(driver().copyMove('copy', 'a.txt', 'Docs/a.txt')).rejects.toMatchObject({ code: 'CAPABILITY_NOT_SUPPORTED' });
+			await expect(driver().copyMove('move', 'a.txt', 'Docs/a.txt')).rejects.toMatchObject({ code: 'CAPABILITY_NOT_SUPPORTED' });
+		}
+	});
+
 	it('guards deletes with If-Match and maps 412 to a version change', async () => {
 		const seen = stubFetch(async (entry) => {
 			if (entry.method === 'PROPFIND') {

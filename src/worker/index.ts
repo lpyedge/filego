@@ -44,6 +44,7 @@ import {
 } from './files/content';
 import {
 	handleBrowseServerDir,
+	handleBrowseR2Tree,
 	handleListR2Buckets,
 	handleCreateProvider,
 	handleDeleteProvider,
@@ -272,6 +273,10 @@ async function routeApi(request: Request, env: Env, path: string): Promise<Respo
 
 		if (path === '/api/admin/storages' && method === 'POST') {
 			return await handleCreateProvider(request, env);
+		}
+
+		if (path === '/api/admin/storages/r2-tree' && method === 'GET') {
+			return await handleBrowseR2Tree(request, env);
 		}
 
 		if (path === '/api/admin/storages/r2-buckets' && method === 'GET') {

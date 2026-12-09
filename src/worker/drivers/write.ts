@@ -174,7 +174,13 @@ export function writeDriver(resolved: ResolvedStorage) {
 				if (native && store)
 					return native.call(store.bucket, kind, fileObjectKey(store, source), fileObjectKey(store, target), expectedVersion);
 				if (remoteNative && remote) {
-					await remote.copyMove(kind, source, target, expectedVersion);
+					try {
+						await remote.copyMove(kind, source, target, expectedVersion);
+					} catch (error) {
+						// The server does not offer COPY/MOVE: nothing was written, the caller streams the bytes instead
+						if (error instanceof ApiError && error.code === 'CAPABILITY_NOT_SUPPORTED') return false;
+						throw error;
+					}
 					return true;
 				}
 				return false;

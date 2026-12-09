@@ -8,8 +8,8 @@
  *   Content-Range matches; a 200 answer is returned as a full read, never dressed up as a range.
  * - Writes use create-only PUT. Large uploads are assembled in private temporary storage and sent
  *   as a whole PUT. Explicit replacement writes a temporary sibling and uses MOVE with Overwrite: T.
- * - COPY/MOVE are only invoked by the handlers when the storage configuration declares them, and
- *   use Overwrite: F for ordinary transfers; 412 indicates a destination conflict.
+ * - COPY/MOVE use Overwrite: F for ordinary transfers; 412 indicates a destination conflict, and 405/501
+ *   (not offered) makes the caller fall back to a streamed copy.
  * - hrefs in a PROPFIND answer are believed only when they stay under the configured endpoint and
  *   root; anything else is skipped, and a response is size- and entry-bounded before parsing.
  */
@@ -495,6 +495,10 @@ export class WebDavDriverImpl implements FileDriver {
 		const response = await this.request(kind === 'copy' ? 'COPY' : 'MOVE', source, { headers });
 		if (response.status === 404) {
 			throw new ApiError(404, 'FILE_NOT_FOUND', 'Source file not found');
+		}
+		// The method is not offered: nothing happened, and the caller falls back to a streamed copy
+		if (response.status === 405 || response.status === 501) {
+			throw new ApiError(501, 'CAPABILITY_NOT_SUPPORTED', `The server does not support ${kind === 'copy' ? 'COPY' : 'MOVE'}`);
 		}
 		if (response.status === 412) {
 			throw new ApiError(409, 'PATH_CONFLICT', 'A file or directory already exists at the destination');

@@ -66,34 +66,24 @@ export function validateProviderEntry(body: unknown, opts?: { definitionOnly?: b
 		if (typeof input.pathStyle !== 'boolean') return invalid('The provider path-style flag is not valid');
 		entry.pathStyle = input.pathStyle;
 	}
-	if (input.capabilities !== undefined) {
-		if (typeof input.capabilities !== 'object' || input.capabilities === null) {
-			return invalid('The provider capabilities are not valid');
-		}
-		const caps = input.capabilities as Record<string, unknown>;
-		const declared: NonNullable<StorageConfigEntry['capabilities']> = {};
-		for (const key of ['nativeCopy', 'nativeMove', 'rangeRead'] as const) {
-			if (caps[key] !== undefined) {
-				if (typeof caps[key] !== 'boolean') return invalid('The provider capabilities are not valid');
-				declared[key] = caps[key] as boolean;
-			}
-		}
-		entry.capabilities = declared;
-	}
 	if (type === 'r2') {
 		if (input.binding !== undefined) {
 			// An extra bucket: the whole bucket or any prefix of it (it holds no control-plane data)
 			if (typeof input.binding !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(input.binding))
 				return invalid('The R2 bucket binding is not valid');
-			const root = normaliseRoot(input.root ?? '');
-			if (root === null) return invalid('The R2 root prefix is not valid');
+			// "/" and "" both mean the whole bucket: a key prefix never starts with a slash, but people type one
+			const requested = typeof input.root === 'string' ? input.root.replace(/^\/+/, '') : input.root === undefined ? '' : null;
+			if (requested === null || normaliseRoot(requested) === null)
+				return invalid(
+					'The R2 root prefix is not valid: leave it empty for the whole bucket, or use a prefix such as photos/ (no leading slash)',
+				);
 			entry.binding = input.binding;
-			entry.root = typeof input.root === 'string' ? input.root : '';
+			entry.root = requested;
 		} else {
 			if (typeof input.root !== 'string') return invalid('An R2 mount needs a root prefix');
 			const root = normaliseRoot(input.root);
 			if (root === null || !validBoundRoot(root)) {
-				return invalid('The R2 root prefix is reserved or not valid');
+				return invalid('The R2 root prefix is reserved or not valid: use a key prefix such as photos/ (no leading slash)');
 			}
 			entry.root = input.root;
 		}
@@ -142,8 +132,11 @@ export function validateProviderEntry(body: unknown, opts?: { definitionOnly?: b
 			if (!/^[a-z0-9-]{1,64}$/.test(input.region)) return invalid('The region is not valid');
 			entry.region = input.region;
 		}
-		if (input.root !== undefined && normaliseRoot(input.root) === null) return invalid('The root is not valid');
-		if (typeof input.root === 'string') entry.root = input.root;
+		// A key prefix never starts with a slash, but people type "/" for the whole storage: take it as that
+		const root = typeof input.root === 'string' ? input.root.replace(/^\/+/, '') : input.root;
+		if (root !== undefined && normaliseRoot(root) === null)
+			return invalid('The folder is not valid: leave it empty for the whole storage, or use a path such as photos/');
+		if (typeof root === 'string') entry.root = root;
 	}
 	if (entry.endpoint) {
 		try {

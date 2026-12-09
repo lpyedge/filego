@@ -75,6 +75,11 @@ describe('a provider on an extra bucket', () => {
 		});
 		expect(validateProviderEntry({ id: 'p', type: 'r2', binding: 'EXTRA_PHOTOS' }).entry).toMatchObject({ root: '' });
 		expect(validateProviderEntry({ id: 'p', type: 'r2', binding: 'EXTRA_PHOTOS', root: 'sessions/' }).entry).toBeDefined();
+		// A leading slash is a typo for the whole bucket, not an error
+		expect(validateProviderEntry({ id: 'p', type: 'r2', binding: 'EXTRA_PHOTOS', root: '/' }).entry).toMatchObject({ root: '' });
+		expect(validateProviderEntry({ id: 'p', type: 'r2', binding: 'EXTRA_PHOTOS', root: '/photos/' }).entry).toMatchObject({
+			root: 'photos/',
+		});
 		expect(validateProviderEntry({ id: 'p', type: 'r2', binding: 'bad name', root: '' }).error).toBeDefined();
 		expect(validateProviderEntry({ id: 'p', type: 'r2', binding: 5, root: '' }).error).toBeDefined();
 		expect(validateProviderEntry({ id: 'p', type: 'r2', root: '' }).error).toBeDefined();
@@ -106,5 +111,40 @@ describe('the Owner API', () => {
 		});
 		expect(missing.status).toBe(400);
 		expect((await testFetch(`${TEST_ORIGIN}/api/admin/storages/r2-buckets`)).status).toBe(401);
+	});
+
+	it('browses the folders of an extra bucket for the picker, and nothing else', async () => {
+		await setupTestEnvironment();
+		const owner = await ownerSignIn();
+		const headers = { Origin: TEST_ORIGIN, Cookie: owner.cookie };
+		const photos = bound.EXTRA_PHOTOS as R2Bucket;
+		await Promise.all(['top.txt', 'albums/2024/a.jpg', 'albums/2025/b.jpg', 'misc/c.txt'].map((key) => photos.put(key, 'x')));
+		const tree = async (query: string) => testFetch(`${TEST_ORIGIN}/api/admin/storages/r2-tree?${query}`, { headers });
+
+		const root = await tree('binding=EXTRA_PHOTOS');
+		expect(root.status).toBe(200);
+		expect(await root.json()).toEqual({
+			path: '',
+			parent: null,
+			entries: [
+				{ name: 'albums', path: 'albums/' },
+				{ name: 'misc', path: 'misc/' },
+			],
+			truncated: false,
+		});
+		expect(await (await tree('binding=EXTRA_PHOTOS&path=albums/')).json()).toMatchObject({
+			path: 'albums/',
+			parent: '',
+			entries: [
+				{ name: '2024', path: 'albums/2024/' },
+				{ name: '2025', path: 'albums/2025/' },
+			],
+		});
+		expect(await (await tree('binding=EXTRA_PHOTOS&path=albums/2024/')).json()).toMatchObject({ parent: 'albums/', entries: [] });
+		// The control bucket, the My Files bucket and unknown names are never browsable
+		for (const binding of ['R2_STORAGE', 'R2_FILES', 'ASSETS', 'NOPE'])
+			expect((await tree(`binding=${binding}`)).status, binding).toBe(400);
+		expect((await tree('binding=EXTRA_PHOTOS&path=../x/')).status).toBe(400);
+		expect((await testFetch(`${TEST_ORIGIN}/api/admin/storages/r2-tree?binding=EXTRA_PHOTOS`)).status).toBe(401);
 	});
 });

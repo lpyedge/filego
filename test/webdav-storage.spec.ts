@@ -24,7 +24,6 @@ const NAS_ENTRY: StorageConfigEntry = {
 	endpoint: 'https://nas.example.com/dav/',
 	root: 'personal/',
 	readOnly: true,
-	capabilities: { rangeRead: true, nativeMove: true },
 };
 
 function fakeEnv(): Env {
@@ -61,13 +60,13 @@ describe('WebDAV storage resolution', () => {
 		expect(resolved.info.readOnly).toBe(true);
 	});
 
-	it('lists only the declared capabilities', async () => {
+	it('offers every optional feature, because each one degrades when the server lacks it', async () => {
 		const full = await seedNas({ USERNAME: 'u', PASSWORD: 'p' });
 		const info = (await listStorages(full)).find((storage) => storage.id === 'nas');
 		expect(info?.available).toBe(true);
 		expect(info?.capabilities.rangeRead).toBe(true);
 		expect(info?.capabilities.nativeMove).toBe(true);
-		expect(info?.capabilities.nativeCopy).toBe(false);
+		expect(info?.capabilities.nativeCopy).toBe(true);
 		expect(info?.capabilities.multipartUpload).toBe(false);
 		expect(info?.capabilities.resumableUpload).toBe(false);
 		expect(info?.capabilities.maxFileBytes).toBe(LIMITS.maxMultipartFileBytes);

@@ -30,7 +30,6 @@ test('cross-provider copy r2 -> local, then move local -> local', async ({ page,
 	await page.getByRole('button', { name: 'Add provider', exact: true }).click();
 	await page.getByPlaceholder('photos').fill(X_ID);
 	await page.getByPlaceholder('/mnt/files').fill(dir);
-	await page.getByText('Advanced', { exact: true }).click();
 	await page.getByRole('radio', { name: 'Writable', exact: true }).check();
 	await page.getByRole('button', { name: 'Add', exact: true }).click();
 	await expect(page.getByText(X_ID, { exact: true }).first()).toBeVisible();

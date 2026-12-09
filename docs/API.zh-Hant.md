@@ -145,7 +145,8 @@ FileGo 的瀏覽器介面與 Worker 共用同一個來源。所有 API 路由都
 | 24p | POST | `/api/admin/storages/default` | Owner Cookie + CSRF | [removed] | 預設旗標已移除：所有管理檔案／分享呼叫都要帶自己的 `storageId`，此列回 `404 NOT_FOUND`。 |
 | 24q | POST | `/api/admin/files/bundle/authorize` | Owner Cookie + CSRF | Implemented | `{storageId,dir}` 或 `{storageId,files:[{path,name}],filename}`，回 60 秒有效的 `{url}`。 |
 | 24qa | GET | `/api/admin/files/bundle?token=` | Owner Cookie | Implemented | 依授權串流 ZIP。 |
-| 24q | GET | `/api/admin/storages/r2-buckets` | Owner Cookie | Implemented | 列出綁定到 Worker 的額外 R2 儲存桶的綁定名稱（依型別發現，不含 `R2_STORAGE` 與 `R2_FILES`），供 Provider 表單的儲存桶選擇使用；Node 為空。Provider 以定義中的 `binding` 使用（`type: "r2"`，`root` 可為空表示整個儲存桶）。 |
+| 24ta | GET | `/api/admin/storages/r2-tree?binding=&path=` | Owner Cookie | Implemented | 列出額外 R2 儲存桶中 `path` 下一層的資料夾（鍵前綴），供 Provider 表單的資料夾選擇使用；回傳格式與 `local-tree` 相同。只能瀏覽額外儲存桶，不含 `R2_STORAGE` 與 `R2_FILES`。 |
+| 24tb | GET | `/api/admin/storages/r2-buckets` | Owner Cookie | Implemented | 列出綁定到 Worker 的額外 R2 儲存桶的綁定名稱（依型別發現，不含 `R2_STORAGE` 與 `R2_FILES`），供 Provider 表單的儲存桶選擇使用；Node 為空。Provider 以定義中的 `binding` 使用（`type: "r2"`，`root` 可為空表示整個儲存桶）。 |
 | 24r | GET | `/api/admin/storages/local-tree?path=` | Owner Cookie | Implemented | 列出伺服器絕對路徑下的子目錄；僅 Node 支援，未指定時顯示根目錄，控制目錄不可列出。 |
 | 24s | POST | `/api/admin/storages/local-tree` | Owner Cookie + CSRF | Implemented | `{parent,name}` 在允許的伺服器路徑建立子目錄；僅 Node 支援。 |
 | 24j | GET | `/api/admin/rclone` | Owner cookie | Implemented | Node 擴充狀態，不連線檢查發佈版本；Workers 不支援。 |

@@ -2,8 +2,8 @@ import { requireOwner } from '../auth/sessions';
 import { ApiError } from '../errors';
 import { json, readJson } from '../http';
 import { listStorages } from '../storages';
-import { validateProviderEntry } from '../storage/provider-entry';
-import { extraBucketBindings } from '../storage/r2-bindings';
+import { normaliseRoot, validateProviderEntry } from '../storage/provider-entry';
+import { extraBucket, extraBucketBindings } from '../storage/r2-bindings';
 import { loadRegistry, saveRegistry, validateProviderCredentials, type RegistryState, type StorageConfigEntry } from '../storage/registry';
 import type { Env } from '../types';
 
@@ -157,8 +157,6 @@ export async function handleUpdateProvider(request: Request, env: Env, storageId
 		...existing,
 		...patch,
 		id: storageId,
-		capabilities:
-			patch.capabilities === undefined ? existing.capabilities : { ...existing.capabilities, ...objectBody(patch.capabilities) },
 	};
 	// Null clears optional connection fields; no silent clearing from omitted fields.
 	for (const key of ['endpoint', 'region', 'pathStyle'] as const) if (merged[key] === null) delete merged[key];
@@ -202,6 +200,22 @@ export async function handleBrowseServerDir(request: Request, env: Env): Promise
 	const raw = searchParams.get('path');
 	const listing = await env.SERVER_DIR_BROWSER(raw === null || raw === '' ? undefined : raw);
 	return json(listing, 200, { 'Cache-Control': 'no-store' });
+}
+
+// GET /api/admin/storages/r2-tree?binding=&path= - Owner only. The folders (key prefixes) one level below `path` in an
+// extra R2 bucket, for the provider form's folder picker; the same shape as local-tree. Only an extra bucket can be
+// browsed (never R2_STORAGE or R2_FILES, see r2-bindings.ts).
+export async function handleBrowseR2Tree(request: Request, env: Env): Promise<Response> {
+	await requireOwner(request, env.R2_STORAGE, env.JWT_SECRET, { mutating: false });
+	const { searchParams } = new URL(request.url);
+	const bucket = extraBucket(env, searchParams.get('binding') ?? '');
+	if (!bucket) invalid('That bucket is not bound to this Worker');
+	const path = normaliseRoot(searchParams.get('path') ?? '');
+	if (path === null) invalid('The folder is not valid');
+	const page = await bucket.list({ prefix: path, delimiter: '/', limit: 500 });
+	const entries = page.delimitedPrefixes.map((prefix) => ({ name: prefix.slice(path.length).replace(/\/$/, ''), path: prefix }));
+	const parent = path === '' ? null : path.replace(/[^/]+\/$/, '');
+	return json({ path, parent, entries, truncated: page.truncated }, 200, { 'Cache-Control': 'no-store' });
 }
 
 // GET /api/admin/storages/r2-buckets - Owner only. The binding names of the extra R2 buckets bound to this Worker

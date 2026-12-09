@@ -19,13 +19,11 @@ test('provider form: plain permission radios, no credentials section, no local t
 	await page.getByRole('button', { name: 'Providers', exact: true }).click();
 	await page.getByRole('button', { name: 'Add provider', exact: true }).click();
 
-	// Permission is a plain read-only / writable radio, no managed-vs-external maze
-	await page.getByText('Advanced', { exact: true }).click();
+	// Permission is a plain read-only / writable radio, shown directly, no managed-vs-external maze
 	await expect(page.getByRole('radio', { name: 'Read-only', exact: true })).toBeChecked();
 	await expect(page.getByRole('radio', { name: 'Writable', exact: true })).toBeVisible();
 
 	// This suite runs on Workers: no local filesystem, so the local type is not offered.
-	// (The R2 mount reuses the "Local path" display label, so assert by value, not by name.)
 	await expect(page.locator('option[value="local"]')).toHaveCount(0);
 
 	// R2 mounts share this deployment's bucket: a note says so, and no credentials section exists

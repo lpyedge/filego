@@ -59,6 +59,8 @@ export class FilesRequestError extends Error {
 	constructor(
 		readonly status: number,
 		readonly code: string,
+		/** The server's own explanation (English), when it gave one: why a request was refused. */
+		readonly detail?: string,
 	) {
 		super(code);
 	}
@@ -74,8 +76,12 @@ async function request(path: string, init: RequestInit = {}): Promise<any> {
 	try {
 		const response = await fetch(path, init);
 		if (!response.ok) {
-			const body = (await response.json().catch(() => ({}))) as { code?: string };
-			throw new FilesRequestError(response.status, typeof body.code === 'string' ? body.code : 'INTERNAL_ERROR');
+			const body = (await response.json().catch(() => ({}))) as { code?: string; error?: string };
+			throw new FilesRequestError(
+				response.status,
+				typeof body.code === 'string' ? body.code : 'INTERNAL_ERROR',
+				response.status < 500 && typeof body.error === 'string' ? body.error : undefined,
+			);
 		}
 		return await response.json();
 	} finally {
@@ -210,6 +216,19 @@ export const filesApi = {
 	/** Binding names of the extra R2 buckets bound to the Worker (found by type), for the bucket picker. Empty on Node. */
 	async listR2Buckets(): Promise<string[]> {
 		return ((await request('/api/admin/storages/r2-buckets')) as { bindings: string[] }).bindings;
+	},
+
+	/** The folders (key prefixes) one level below `path` in an extra R2 bucket, for the folder picker. */
+	async browseR2Tree(
+		binding: string,
+		path: string,
+	): Promise<{ path: string; parent: string | null; entries: { name: string; path: string }[]; truncated: boolean }> {
+		return (await request(`/api/admin/storages/r2-tree?binding=${encodeURIComponent(binding)}&path=${encodeURIComponent(path)}`)) as {
+			path: string;
+			parent: string | null;
+			entries: { name: string; path: string }[];
+			truncated: boolean;
+		};
 	},
 
 	/** Subdirectories of one absolute server path for the local-provider path picker

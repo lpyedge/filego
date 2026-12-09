@@ -86,7 +86,6 @@ async function useDavNas(owner: { cookie: string; csrfToken: string }): Promise<
 			endpoint: 'https://nas.example.test/dav/',
 			credentials: { USERNAME: 'u', PASSWORD: 'p' },
 			readOnly: false,
-			capabilities: { rangeRead: true },
 		}),
 	});
 	expect(created.status).toBe(201);

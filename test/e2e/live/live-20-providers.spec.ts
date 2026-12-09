@@ -28,7 +28,6 @@ test('local provider full CRUD through the form', async ({ page, request }) => {
 	await page.getByRole('button', { name: 'Add provider', exact: true }).click();
 	await page.getByPlaceholder('photos').fill(TMP_ID);
 	await page.getByPlaceholder('/mnt/files').fill(dir);
-	await page.getByText('Advanced', { exact: true }).click();
 	await page.getByRole('radio', { name: 'Writable', exact: true }).check();
 	await page.getByRole('button', { name: 'Add', exact: true }).click();
 	await expect(page.getByText(TMP_ID, { exact: true }).first()).toBeVisible();
@@ -90,7 +89,6 @@ test('leave one review provider with content for the owner', async ({ page, requ
 	await page.getByRole('button', { name: 'Add provider', exact: true }).click();
 	await page.getByPlaceholder('photos').fill(REVIEW_ID);
 	await page.getByPlaceholder('/mnt/files').fill(dir);
-	await page.getByText('Advanced', { exact: true }).click();
 	await page.getByRole('radio', { name: 'Writable', exact: true }).check();
 	await page.getByRole('button', { name: 'Add', exact: true }).click();
 	await expect(page.getByText(REVIEW_ID, { exact: true }).first()).toBeVisible();
