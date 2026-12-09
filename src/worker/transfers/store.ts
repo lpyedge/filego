@@ -1,0 +1,194 @@
+import { ApiError } from '../errors';
+import { validatePath } from '../files/paths';
+import {
+	interruptRecord,
+	summarizeRecord,
+	type OperationFileRecord,
+	type OperationRecord,
+	type TransferAction,
+} from '../../shared/transfer-engine';
+
+// Copy / move records live in the control plane, one object each, so every browser sees the same history
+// and a batch outlives the tab that started it.
+const PREFIX = 'transfers/';
+export const MAX_FINISHED_RECORDS = 30;
+export const MAX_RECORD_FILES = 10000;
+// A browser driving a record (Workers runtime) renews its lease on every write; past this it is presumed gone
+export const DRIVER_LEASE_MS = 45_000;
+
+export interface StoredTransfer extends OperationRecord {
+	// Browser-driven mode only: which tab holds the record, and when it last wrote
+	driver?: { id: string; at: number };
+}
+
+const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ACTIONS: readonly TransferAction[] = ['file', 'scan', 'directory', 'mkdir', 'rmdir'];
+const STATUSES = ['pending', 'running', 'done', 'failed', 'skipped'] as const;
+
+const key = (id: string) => `${PREFIX}${id}.json`;
+export function requireTransferId(value: unknown): string {
+	if (typeof value !== 'string' || !ID.test(value)) throw new ApiError(400, 'INVALID_REQUEST', 'Invalid transfer id');
+	return value;
+}
+
+const bad = (what: string) => new ApiError(400, 'INVALID_REQUEST', `Invalid transfer: ${what}`);
+const text = (value: unknown, what: string, max = 255): string => {
+	if (typeof value !== 'string' || value.length > max) throw bad(what);
+	return value;
+};
+const optionalText = (value: unknown, what: string, max: number): string | undefined =>
+	value === undefined ? undefined : text(value, what, max);
+const count = (value: unknown, what: string): number | undefined => {
+	if (value === undefined) return undefined;
+	if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) throw bad(what);
+	return value;
+};
+
+function parseFile(raw: unknown, withState: boolean): OperationFileRecord {
+	if (typeof raw !== 'object' || raw === null) throw bad('file');
+	const file = raw as Record<string, unknown>;
+	const action = (file.action ?? 'file') as TransferAction;
+	if (!ACTIONS.includes(action)) throw bad('action');
+	const parsed: OperationFileRecord = {
+		action,
+		sourceStorageId: text(file.sourceStorageId, 'source storage', 64),
+		destStorageId: text(file.destStorageId, 'destination storage', 64),
+		sourcePath: validatePath(file.sourcePath),
+		destPath: validatePath(file.destPath),
+		name: text(file.name, 'name'),
+		status: 'pending',
+	};
+	const id = optionalText(file.id, 'id', 64);
+	if (id !== undefined) parsed.id = id;
+	const version = optionalText(file.version, 'version', 1024);
+	if (version !== undefined) parsed.version = version;
+	const size = count(file.size, 'size');
+	if (size !== undefined) parsed.size = size;
+	if (file.prepared !== undefined) {
+		if (typeof file.prepared !== 'boolean') throw bad('prepared');
+		parsed.prepared = file.prepared;
+	}
+	if (withState) {
+		if (!STATUSES.includes(file.status as (typeof STATUSES)[number])) throw bad('status');
+		parsed.status = file.status as OperationFileRecord['status'];
+		const copied = count(file.copiedBytes, 'copied bytes');
+		if (copied !== undefined) parsed.copiedBytes = copied;
+		const error = optionalText(file.error, 'error', 64);
+		if (error !== undefined) parsed.error = error;
+		if (file.resume !== undefined) {
+			const resume = file.resume as { operationId?: unknown; cursor?: unknown } | null;
+			if (typeof resume !== 'object' || resume === null) throw bad('resume');
+			parsed.resume = { operationId: text(resume.operationId, 'resume', 128), cursor: text(resume.cursor, 'resume', 8192) };
+		}
+	}
+	return parsed;
+}
+
+function parseHeader(raw: Record<string, unknown>): Omit<OperationRecord, 'id' | 'createdAt' | 'files' | 'active'> {
+	if (raw.kind !== 'copy' && raw.kind !== 'move') throw bad('kind');
+	if (typeof raw.overwrite !== 'boolean') throw bad('overwrite');
+	return {
+		kind: raw.kind,
+		sourceStorageId: text(raw.sourceStorageId, 'source storage', 64),
+		destStorageId: text(raw.destStorageId, 'destination storage', 64),
+		destDir: validatePath(raw.destDir ?? '', { allowRoot: true }),
+		name: raw.name === null || raw.name === undefined ? null : text(raw.name, 'name'),
+		overwrite: raw.overwrite,
+	};
+}
+
+function parseFiles(raw: unknown, withState: boolean): OperationFileRecord[] {
+	if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_RECORD_FILES) throw bad('files');
+	return raw.map((file) => parseFile(file, withState));
+}
+
+/** A new record from the browser: every file waits, ids and time are the server's. */
+export function parseNewTransfer(body: unknown, now: number): OperationRecord {
+	if (typeof body !== 'object' || body === null) throw bad('body');
+	const raw = body as Record<string, unknown>;
+	const files = parseFiles(raw.files, false).map((file) => ({ ...file, id: crypto.randomUUID() }));
+	return { ...parseHeader(raw), id: crypto.randomUUID(), createdAt: now, files };
+}
+
+/** A whole record written back by the browser that is driving it. */
+export function parseDrivenTransfer(body: unknown): OperationRecord {
+	if (typeof body !== 'object' || body === null) throw bad('body');
+	const raw = body as Record<string, unknown>;
+	if (typeof raw.createdAt !== 'number' || !Number.isFinite(raw.createdAt)) throw bad('created time');
+	return {
+		...parseHeader(raw),
+		id: requireTransferId(raw.id),
+		createdAt: raw.createdAt,
+		active: raw.active === true,
+		files: parseFiles(raw.files, true),
+	};
+}
+
+async function readStored(bucket: R2Bucket, id: string): Promise<StoredTransfer | null> {
+	const object = await bucket.get(key(id));
+	if (!object) return null;
+	try {
+		return JSON.parse(await object.text()) as StoredTransfer;
+	} catch {
+		return null;
+	}
+}
+
+export async function getTransfer(bucket: R2Bucket, id: string): Promise<StoredTransfer | null> {
+	return readStored(bucket, id);
+}
+
+export async function putTransfer(bucket: R2Bucket, record: StoredTransfer): Promise<void> {
+	await bucket.put(key(record.id), JSON.stringify(record), { httpMetadata: { contentType: 'application/json' } });
+}
+
+export async function deleteTransfer(bucket: R2Bucket, id: string): Promise<void> {
+	await bucket.delete(key(id));
+}
+
+export async function listTransfers(bucket: R2Bucket): Promise<StoredTransfer[]> {
+	const found: StoredTransfer[] = [];
+	let cursor: string | undefined;
+	do {
+		const page = await bucket.list({ prefix: PREFIX, cursor, limit: 200 });
+		const stored = await Promise.all(page.objects.map((object) => readStored(bucket, object.key.slice(PREFIX.length, -'.json'.length))));
+		for (const record of stored) if (record) found.push(record);
+		cursor = page.truncated ? page.cursor : undefined;
+	} while (cursor);
+	return found.sort((a, b) => b.createdAt - a.createdAt);
+}
+
+/** Keeps the history bounded: only finished records count, an unfinished one is never evicted to make room. */
+export async function pruneTransfers(bucket: R2Bucket): Promise<void> {
+	let finished = 0;
+	for (const record of await listTransfers(bucket)) {
+		if (summarizeRecord(record).status === 'done' && ++finished > MAX_FINISHED_RECORDS) await deleteTransfer(bucket, record.id);
+	}
+}
+
+/** A record that says it is running but has no driver any more (restart, closed tab): settle it as interrupted. */
+export function settleIfAbandoned(record: StoredTransfer, driverAlive: boolean): StoredTransfer {
+	if (!record.active || driverAlive) return record;
+	const settled: StoredTransfer = interruptRecord(record);
+	delete settled.driver;
+	return settled;
+}
+
+/**
+ * Runs copy / move records on the server, in the background, one batch at a time: closing the browser does not
+ * interrupt a transfer, and any browser sees its progress. It exists only on the Node runtime (the Worker cannot
+ * keep a task alive after its response), which provides it as `env.TRANSFER_RUNNER`; without it the browser drives
+ * the same engine and writes the record back. A transfer is authorized when it is created, so it keeps running if
+ * the owner signs out; stopping it is an explicit act.
+ */
+export interface TransferRunner {
+	/** Queues the unfinished files of a record (or only `indices`); the record shows as waiting at once. */
+	enqueue(recordId: string, indices?: number[]): Promise<boolean>;
+	/** Stops the running record, or removes a queued one. */
+	stop(recordId: string): Promise<void>;
+	isActive(recordId: string): boolean;
+	/** The live state of a record that is running or queued (fresher than the stored copy). */
+	snapshot(recordId: string): OperationRecord | undefined;
+	/** After a restart nothing is running: settles every record that claims to be. Never resumes anything. */
+	reconcile(): Promise<void>;
+}

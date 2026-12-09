@@ -1,0 +1,36 @@
+# FileGo self-hosted example. HTTPS only: the image generates a self-signed TLS pair on first start
+# (or uses <data>/tls/cert.pem + key.pem if you put your own there). Browsers show a certificate
+# warning for the self-signed pair: accept it once. Plain HTTP is never served.
+#
+#   docker compose -f docker-compose.example.yml up -d            # pulls the published image
+#   docker compose -f docker-compose.example.yml up -d --build    # or builds it from this source
+#
+# Nothing to prepare. The root secret is generated into <data>/secrets/jwt-secret on first start, and the
+# first Owner password is generated once into <data>/state/auth/initial-owner-password.txt:
+#   docker compose -f docker-compose.example.yml exec filego cat /data/filego/state/auth/initial-owner-password.txt
+# Sign in at https://<host>/portal/ with it and change it in Security settings (the file is then removed).
+# Or choose it yourself: set OWNER_SETUP_PASSWORD below (8+ characters, letters and digits). It is never written to
+# the data directory; set on a later start it resets a lost password. Back up the whole data volume (secrets + state together).
+services:
+  filego:
+    image: ghcr.io/lpyedge/filego:latest
+    build: .
+    restart: unless-stopped
+    ports:
+      # Container serves HTTPS on 8080; published as standard 443 on the host.
+      - '443:8080'
+    environment:
+      # Optional Owner password (8+ characters, letters and digits): the first password on first setup, and a
+      # RESET of the Owner password (password sign-in force-enabled) on any later start. Remove it after use.
+      # Without setting it: docker compose exec filego node dist-server/main.mjs --password 'NewPassw0rd'
+      # OWNER_SETUP_PASSWORD: ${OWNER_SETUP_PASSWORD:-}
+      # Everything else (passkey hostname, certificate hostname, proxy trust, ...) goes in
+      # /data/filego/config.json inside the volume: see DEPLOYMENT.md.
+    volumes:
+      # Everything: accounts, sessions, shares, secrets, TLS pair. A named volume keeps the right ownership.
+      - filego-data:/data/filego
+      # Optional: host directories to manage as Local providers. Mount them under /mnt, then add them in Providers.
+      # (The system directory above can never be used as a Local provider.)
+      # - ./photos:/mnt/photos
+volumes:
+  filego-data:

@@ -1,0 +1,55 @@
+{
+	"$schema": "https://raw.githubusercontent.com/lpyedge/TapDeploy/main/schemas/tapdeploy.config.v3.schema.json",
+	"schemaVersion": 3,
+	"app": {
+		"id": "lpyedge/filego",
+		"name": "FileGo",
+		"description": "Private, self-hosted file sharing and file management. One Worker, one R2 bucket, no database."
+	},
+	"source": {
+		"defaultUrl": "https://github.com/lpyedge/filego/releases/latest/download/filego-tapdeploy.zip"
+	},
+	"capabilities": ["workers", "r2"],
+	"resources": [
+		{
+			"kind": "r2",
+			"name": "filego"
+		}
+	],
+	"extraBindings": [
+		{
+			"kind": "r2",
+			"label": "R2 buckets to manage as providers"
+		}
+	],
+	"inputs": [
+		{
+			"key": "OWNER_SETUP_PASSWORD",
+			"description": "Optional. At least 8 characters, with both letters and digits. Leave empty and the app generates one on first setup: read it from the private R2 object auth/initial-owner-password.txt, then change it in Security settings. Only used for the first setup: an upgrade does not ask for it and keeps your current password.",
+			"label": "Owner password",
+			"required": false,
+			"type": "secret",
+			"upgradeKeep": true,
+			"validation": {
+				"minLength": 8,
+				"pattern": "(?=.*[A-Za-z])(?=.*[0-9]).+"
+			}
+		}
+	],
+	"install": {
+		"policies": [
+			{
+				"kind": "private-r2-owner-bootstrap/v1",
+				"unitId": "main",
+				"r2Binding": "R2_STORAGE",
+				"rootSecret": "JWT_SECRET",
+				"armSecret": "SETUP_ARMED",
+				"armValue": "yes",
+				"ownerKey": "auth/owner.json",
+				"markerKey": "auth/bootstrap-marker",
+				"initialPasswordKey": "auth/initial-owner-password.txt",
+				"readinessPath": "/api/auth/methods"
+			}
+		]
+	}
+}

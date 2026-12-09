@@ -1,0 +1,3 @@
+# Portal sub-pages are client-side routes of the single portal shell: serve it
+# instead of a 404 so bookmarks and shared folder links open directly.
+/portal/*  /portal/  200

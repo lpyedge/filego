@@ -1,0 +1,12 @@
+.git
+node_modules
+dist
+dist-server
+.temp
+.wrangler
+data
+files
+.env
+*.log
+docs
+test

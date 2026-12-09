@@ -1,0 +1,55 @@
+/**
+ * FileGo — one Worker serving both the API (/api/*) and the static frontend (dist/app/).
+ * All data lives in the R2 bucket; there is no database.
+ */
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "filego",
+	"main": "src/worker/index.ts",
+	"compatibility_date": "2025-08-13",
+	"observability": {
+		"enabled": true,
+	},
+	"assets": {
+		"directory": "./dist/app",
+		"binding": "ASSETS",
+		"html_handling": "auto-trailing-slash",
+		"not_found_handling": "404-page",
+		"run_worker_first": ["/api/*"],
+	},
+	// One private bucket holds everything, so `npm run deploy` / Deploy to Cloudflare / TapDeploy work on a new account.
+	// Optional, split user file bytes (My Files trees, share/staging content) onto a second private bucket by adding
+	//   { "bucket_name": "filego-files", "binding": "R2_FILES" }
+	// below. Create it first (`npx wrangler r2 bucket create filego-files`), keep it private, bind it EMPTY and copy the
+	// file prefixes over before deploying (docs/OPERATIONS.md); the installer does not create it.
+	// Optional, any number of other R2 buckets to manage as providers (yours or another service's): bind each under any
+	// name, for example { "bucket_name": "photos", "binding": "PHOTOS" }. FileGo finds them by type (never R2_STORAGE or
+	// R2_FILES) and offers them in Providers; nothing is created, and the bucket stays free for other services.
+	"r2_buckets": [
+		{
+			"bucket_name": "filego",
+			"binding": "R2_STORAGE",
+		},
+	],
+	// Per-client limits, per Cloudflare location (approximate). Limit and period are per client address.
+	"ratelimits": [
+		{ "name": "AUTH_LIMITER", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } },
+		{ "name": "RETRIEVE_LIMITER", "namespace_id": "1002", "simple": { "limit": 30, "period": 60 } },
+		// Retrieval-code lookups from all clients together: caps distributed guessing; normal use stays far below it
+		{ "name": "RETRIEVE_GLOBAL_LIMITER", "namespace_id": "1007", "simple": { "limit": 600, "period": 60 } },
+	],
+	// No plain variables are needed. Secrets (JWT_SECRET) are set by `npm run deploy` and never
+	// appear here. Optional variables you may add: PASSKEY_RP_ID (the one hostname passkeys are bound to), INSTANCE_ID.
+	// Uncomment and configure for custom domain:
+	// "routes": [
+	// 	{
+	// 		"pattern": "share.yourdomain.com",
+	// 		"custom_domain": true
+	// 	}
+	// ],
+	"workers_dev": true,
+	// Hourly cleanup of expired chests and abandoned upload sessions
+	"triggers": {
+		"crons": ["0 * * * *"],
+	},
+}

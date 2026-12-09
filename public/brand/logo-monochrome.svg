@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="File management">
+<path fill="currentColor" fill-rule="evenodd" d="M6 18a8 8 0 0 1 8-8h11a6 6 0 0 1 4.7 2.3L35 19h19c4 0 6.4 3.3 5.8 7.5l-3.1 17.3C55.2 41.6 53 40.2 50.2 39.7C48.8 34.3 44.2 30.3 38.2 30.3C32.5 30.3 27.5 32.2 25.2 38.7C21.7 38.1 18.4 39.6 16.5 42.5C13.8 46.5 14.4 51.5 18 54H15a9 9 0 0 1-9-9Z M12 31v-4c0-4.7 4-7 9-7h29v2H21c-4 0-7.5 3-9 9Z"/>
+<g fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M31.7 40.4a6.8 6.8 0 0 1 11.6-2.9l1.2 1.3M44.5 35.4v3.4h-3.4"/><path d="M44.3 45.6a6.8 6.8 0 0 1-11.6 2.9l-1.2-1.3M31.5 50.6v-3.4h3.4"/></g>
+</svg>
