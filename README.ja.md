@@ -2,6 +2,10 @@
 
 [English](README.md) | [繁體中文](README.zh-Hant.md) | [日本語](README.ja.md)
 
+[![Deploy with TapDeploy](https://raw.githubusercontent.com/lpyedge/TapDeploy/master/src/web/public/button.svg)](https://tapdeploy.27070.com/?config=https%3A%2F%2Fraw.githubusercontent.com%2Flpyedge%2FFileGo%2Fmain%2Fscripts%2Ftapdeploy.config.json)
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/lpyedge/FileGo)
+
 ## 製品概要
 
 FileGo は、個人の単一オーナー向けの軽量なセルフホスト型ファイル管理・共有ツールです。マイファイル は永続ファイルを管理し、新規共有 はアップロードしたファイル、テキスト、またはリアルタイム参照を共有します。受取人はアカウント不要で、8 桁のコードまたは受取リンクを利用できます。有効期間は 1、3、7、14、30、90 日または無期限で、オーナーは延長・取り消しできます。複数ユーザー向け共同作業、同期デーモン、公開アップロードサービスではありません。
@@ -22,14 +26,14 @@ npx wrangler login
 npm run deploy
 ```
 
-シークレット入力なしのクイックデプロイ：[![Deploy with TapDeploy](https://raw.githubusercontent.com/lpyedge/TapDeploy/master/src/web/public/button.svg)](https://tapdeploy.27070.com/?config=https%3A%2F%2Fraw.githubusercontent.com%2Flpyedge%2FFileGo%2Fmain%2Fscripts%2Ftapdeploy.config.json) [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/lpyedge/FileGo)、または Docker のある任意のサーバー：
+シークレット入力なしのクイックデプロイ：ページ上部のボタン、または Docker のある任意のサーバー：
 
 ```bash
 docker run -d --name filego --restart unless-stopped -p 443:8080 -v filego-data:/data/filego ghcr.io/lpyedge/filego
 docker exec filego cat /data/filego/state/auth/initial-owner-password.txt
 ```
 
-[導入ガイド](DEPLOYMENT.ja.md)（TapDeploy、Deploy to Cloudflare、GitHub Actions、Docker、Compose）を参照してください。Cloudflare は不要です。インストーラーは Worker の署名シークレットを生成し、初期オーナーパスワードは `auth/initial-owner-password.txt`（R2 バケットまたは Docker データボリューム）に非公開で保存されます。`/portal/` でサインインした後に変更してください。パスワード、認証アプリ（TOTP）、パスキーは独立した認証方式で、TOTP はパスワード入力後の第二段階では**ありません**。予備の認証方式を用意してください。
+[導入ガイド](DEPLOYMENT.ja.md)（TapDeploy、Deploy to Cloudflare、Docker、Compose）を参照してください。Cloudflare は不要です。インストーラーは Worker の署名シークレットを生成し、初期オーナーパスワードは `auth/initial-owner-password.txt`（R2 バケットまたは Docker データボリューム）に非公開で保存されます。`/portal/` でサインインした後に変更してください。パスワード、認証アプリ（TOTP）、パスキーは独立した認証方式で、TOTP はパスワード入力後の第二段階では**ありません**。予備の認証方式を用意してください。
 
 ## ストレージ
 

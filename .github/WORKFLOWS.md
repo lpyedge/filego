@@ -12,9 +12,7 @@ The `security` job runs `npm run audit:high` (high/critical advisories fail), an
 
 Triggered by a successful CI run on `main`, a `v*` tag, or manual dispatch. Two jobs, both from the exact commit CI tested: `release` builds `dist/releases/filego-tapdeploy.zip` and publishes it as a GitHub release (the TapDeploy config reads `releases/latest/download/filego-tapdeploy.zip`); `image` pushes `ghcr.io/<owner>/filego` (`:latest` and the release tag) for `docker run` and `docker-compose.example.yml`. After the first publish, set the package to public in GitHub (Packages) so anyone can pull it.
 
-## Deploy (manual) (`deploy-manual.yml`)
-
-Manual dispatch only: runs the tests and a dry run, then the same installer as `npm run deploy` (install or upgrade on Cloudflare). Needs the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`; an optional `production` Environment adds required reviewers. Use it **or** Workers Builds / `npm run deploy` for one installation, not both.
+Only two workflows exist: `ci.yml` (test) and `release.yml` (publish). Nothing deploys to Cloudflare from GitHub Actions: use TapDeploy, Workers Builds or `npm run deploy`.
 
 ## Running the same checks locally
 

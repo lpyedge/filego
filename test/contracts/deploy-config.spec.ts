@@ -78,16 +78,15 @@ describe('upgrade preflight', () => {
 });
 
 describe('workflows', () => {
-	it('CI tests, Release publishes the TapDeploy zip and the Docker image, Deploy (manual) runs the installer', async () => {
+	it('CI tests and Release publishes the TapDeploy zip and the Docker image; nothing deploys from GitHub Actions', async () => {
 		const ci = (await import('../../.github/workflows/ci.yml?raw')).default as string;
 		const release = (await import('../../.github/workflows/release.yml?raw')).default as string;
-		const manual = (await import('../../.github/workflows/deploy-manual.yml?raw')).default as string;
 		expect(ci).toMatch(/branches: \[main/);
 		expect(release).toContain('filego-tapdeploy.zip');
 		expect(release).toMatch(/branches: \[main\]/);
 		expect(release).toContain('ghcr.io');
-		expect(manual).toMatch(/^on:\n {2}workflow_dispatch:/m);
-		expect(manual).toContain('run: npm run deploy');
+		expect(ci).not.toMatch(/wrangler deploy(?! --dry-run)/);
+		expect(release).not.toMatch(/CLOUDFLARE_API_TOKEN|wrangler deploy/);
 	});
 });
 

@@ -2,6 +2,10 @@
 
 [English](README.md) | [繁體中文](README.zh-Hant.md) | [日本語](README.ja.md)
 
+[![Deploy with TapDeploy](https://raw.githubusercontent.com/lpyedge/TapDeploy/master/src/web/public/button.svg)](https://tapdeploy.27070.com/?config=https%3A%2F%2Fraw.githubusercontent.com%2Flpyedge%2FFileGo%2Fmain%2Fscripts%2Ftapdeploy.config.json)
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/lpyedge/FileGo)
+
 ## Product
 
 FileGo is a lightweight, self-hosted file manager and code-based sharing tool for one owner. My Files keeps permanent files; New share sends uploaded files, text notes, or live references. Recipients enter an eight-character code or open a retrieval link without an account. Share expiry options are 1, 3, 7, 14, 30, 90 days or permanent. The owner can extend and revoke access. There is no multi-user collaboration, synchronization daemon or public upload service.
@@ -22,14 +26,14 @@ npx wrangler login
 npm run deploy
 ```
 
-Quick deploy without any secret to type: [![Deploy with TapDeploy](https://raw.githubusercontent.com/lpyedge/TapDeploy/master/src/web/public/button.svg)](https://tapdeploy.27070.com/?config=https%3A%2F%2Fraw.githubusercontent.com%2Flpyedge%2FFileGo%2Fmain%2Fscripts%2Ftapdeploy.config.json) [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/lpyedge/FileGo), or on any server with Docker:
+Quick deploy without any secret to type: use the buttons at the top, or on any server with Docker:
 
 ```bash
 docker run -d --name filego --restart unless-stopped -p 443:8080 -v filego-data:/data/filego ghcr.io/lpyedge/filego
 docker exec filego cat /data/filego/state/auth/initial-owner-password.txt
 ```
 
-See [deployment](DEPLOYMENT.md) (TapDeploy, Deploy to Cloudflare, GitHub Actions, Docker, Compose). Node does not require Cloudflare. The installer generates the Worker signing secret and the first Owner password is stored privately as `auth/initial-owner-password.txt` (R2 bucket or Docker data volume). Change it after signing in at `/portal/`. Password, authenticator (TOTP) and passkey are independent methods: TOTP is **not** a second step after the password. Keep another method as backup.
+See [deployment](DEPLOYMENT.md) (TapDeploy, Deploy to Cloudflare, Docker, Compose). Node does not require Cloudflare. The installer generates the Worker signing secret and the first Owner password is stored privately as `auth/initial-owner-password.txt` (R2 bucket or Docker data volume). Change it after signing in at `/portal/`. Password, authenticator (TOTP) and passkey are independent methods: TOTP is **not** a second step after the password. Keep another method as backup.
 
 ## Storage
 

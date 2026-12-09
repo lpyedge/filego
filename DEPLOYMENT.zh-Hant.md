@@ -21,15 +21,12 @@ docker exec filego cat /data/filego/state/auth/initial-owner-password.txt
 
 第一行以 HTTPS 在 443 連接埠啟動 FileGo（首次啟動會產生自簽憑證：接受一次瀏覽器警告，或預先將自有憑證放在 `<data>/tls/cert.pem` 與 `key.pem`）。第二行顯示初始擁有者密碼；加上 `-e OWNER_SETUP_PASSWORD='...'` 可自訂。使用 Compose：`docker compose -f docker-compose.example.yml up -d`，詳見第 5 節。
 
-每個 Cloudflare 安裝只用一種部署者：TapDeploy、Workers Builds、GitHub Actions（第 2 節）或自行執行 `npm run deploy`，不可並用。
+每個 Cloudflare 安裝只用一種部署者：TapDeploy、Workers Builds 或自行執行 `npm run deploy`，不可並用。
 
 ## 2. 手動部署
 
 建議 Node.js 24。依序執行 `npm ci`、`npx wrangler login`、`npm run deploy`。安裝器建置、建立缺少的儲存桶、確認私有存取、生成 `JWT_SECRET` 並設定 `SETUP_ARMED`，最後顯示 URL。首次 `/api/auth/methods` 建立擁有者。從私有控制儲存桶下載 `auth/initial-owner-password.txt`，登入 `/portal/` 後變更密碼並設定備用登入方式。TOTP **不是**密碼之外的第二因素。不可公開 R2 的 r2.dev 或儲存桶自訂網域。初始設定中斷時依[復原](docs/RECOVERY.zh-Hant.md)使用 `node scripts/recover-bootstrap.mjs --bucket filego`。
 
-### GitHub Actions
-
-`.github/workflows/deploy-manual.yml`（「Deploy (manual)」）可在你的儲存庫副本的 **Actions** 分頁安裝或升級。僅在手動啟動時執行，先跑測試與 dry run，再執行與 `npm run deploy` 相同的安裝器。請新增儲存庫密鑰 `CLOUDFLARE_API_TOKEN`（Workers Scripts: Edit 與 Workers R2 Storage: Edit）及 `CLOUDFLARE_ACCOUNT_ID`；可另建名為 `production` 並需審核者的 Environment。工作記錄結尾會顯示網址與取得初始密碼的步驟。
 
 ## 3. 設定
 

@@ -21,15 +21,12 @@ docker exec filego cat /data/filego/state/auth/initial-owner-password.txt
 
 The first line starts FileGo with HTTPS on port 443 (a self-signed certificate is generated on first start: accept the browser warning once, or place your own pair at `<data>/tls/cert.pem` + `key.pem` first). The second prints the first Owner password. Add `-e OWNER_SETUP_PASSWORD='...'` to choose it yourself. With Compose: `docker compose -f docker-compose.example.yml up -d`. Details in section 5.
 
-Use one deployer per Cloudflare installation: TapDeploy, Workers Builds, GitHub Actions (section 2) or your own `npm run deploy`, never two of them.
+Use one deployer per Cloudflare installation: TapDeploy, Workers Builds or your own `npm run deploy`, never two of them.
 
 ## 2. Manual deployment
 
 Node.js 24 recommended. Run `npm ci`, `npx wrangler login`, then `npm run deploy`. The installer builds, creates a missing bucket, verifies private access, generates `JWT_SECRET`, and sets `SETUP_ARMED`. It prints the URL. The first `/api/auth/methods` request creates the Owner. Download `auth/initial-owner-password.txt` from the private control bucket; sign in at `/portal/`, change the password and register an additional sign-in method. TOTP is **not** a second factor on top of the password. Never expose the R2 bucket through r2.dev or a bucket custom domain. If initial setup is interrupted, use `node scripts/recover-bootstrap.mjs --bucket filego` only as described in [recovery](docs/RECOVERY.md).
 
-### GitHub Actions
-
-`.github/workflows/deploy-manual.yml` ("Deploy (manual)") installs or upgrades from the **Actions** tab of your copy of this repository. It runs only when you start it, runs the tests and a dry run first, then the same installer as `npm run deploy`. Add the repository secrets `CLOUDFLARE_API_TOKEN` (Workers Scripts: Edit and Workers R2 Storage: Edit) and `CLOUDFLARE_ACCOUNT_ID`; an Environment named `production` with required reviewers is optional. The job log ends with the address and the steps to get the first password.
 
 ## 3. Settings
 

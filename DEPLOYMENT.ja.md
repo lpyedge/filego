@@ -21,15 +21,12 @@ docker exec filego cat /data/filego/state/auth/initial-owner-password.txt
 
 1 行目は HTTPS で 443 番ポートに FileGo を起動します（初回起動時に自己署名証明書を生成します。ブラウザの警告を一度承認するか、事前に独自の証明書を `<data>/tls/cert.pem` と `key.pem` に置いてください）。2 行目は最初のオーナーパスワードを表示します。`-e OWNER_SETUP_PASSWORD='...'` を付けると自分で指定できます。Compose の場合は `docker compose -f docker-compose.example.yml up -d`。詳細は第 5 節。
 
-Cloudflare の 1 つの環境には、TapDeploy、Workers Builds、GitHub Actions（第 2 節）、自分での `npm run deploy` のうち 1 つだけを使い、併用しないでください。
+Cloudflare の 1 つの環境には、TapDeploy、Workers Builds、自分での `npm run deploy` のうち 1 つだけを使い、併用しないでください。
 
 ## 2. 手動デプロイ
 
 Node.js 24 推奨。`npm ci`、`npx wrangler login`、`npm run deploy` の順に実行します。インストーラーはビルド、バケット作成、非公開確認、`JWT_SECRET` 生成、`SETUP_ARMED` 設定を行い URL を表示します。最初の `/api/auth/methods` でオーナーを作成します。非公開制御バケットの `auth/initial-owner-password.txt` を取得し、`/portal/` でサインイン、パスワード変更と予備認証登録を行ってください。TOTP はパスワードの第二要素では**ありません**。R2 の r2.dev やバケットのカスタムドメインを公開しないでください。初期設定中断時は[復旧](docs/RECOVERY.ja.md)に従い `node scripts/recover-bootstrap.mjs --bucket filego` を使用します。
 
-### GitHub Actions
-
-`.github/workflows/deploy-manual.yml`（「Deploy (manual)」）は、このリポジトリのコピーの **Actions** タブからインストールまたはアップグレードします。手動で起動したときだけ実行され、テストと dry run の後に `npm run deploy` と同じインストーラーを実行します。リポジトリシークレット `CLOUDFLARE_API_TOKEN`（Workers Scripts: Edit と Workers R2 Storage: Edit）と `CLOUDFLARE_ACCOUNT_ID` を追加してください。承認者付きの `production` Environment は任意です。ジョブログの末尾にアドレスと最初のパスワードの取得手順が表示されます。
 
 ## 3. 設定
 

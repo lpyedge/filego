@@ -2,6 +2,10 @@
 
 [English](README.md) | [繁體中文](README.zh-Hant.md) | [日本語](README.ja.md)
 
+[![Deploy with TapDeploy](https://raw.githubusercontent.com/lpyedge/TapDeploy/master/src/web/public/button.svg)](https://tapdeploy.27070.com/?config=https%3A%2F%2Fraw.githubusercontent.com%2Flpyedge%2FFileGo%2Fmain%2Fscripts%2Ftapdeploy.config.json)
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/lpyedge/FileGo)
+
 ## 產品介紹
 
 FileGo 是面向個人單一擁有者的輕量自架檔案管理及取件碼分享工具。我的檔案 管理永久檔案，新增分享 分享上傳檔案、文字或即時引用。取件者無需帳號，使用 8 字元取件碼或連結即可。有效期限為 1、3、7、14、30、90 天或永久，擁有者可延長或撤銷。不提供多人協作、背景同步服務或公開上傳服務。
@@ -22,14 +26,14 @@ npx wrangler login
 npm run deploy
 ```
 
-免輸入任何密鑰的快速部署：[![Deploy with TapDeploy](https://raw.githubusercontent.com/lpyedge/TapDeploy/master/src/web/public/button.svg)](https://tapdeploy.27070.com/?config=https%3A%2F%2Fraw.githubusercontent.com%2Flpyedge%2FFileGo%2Fmain%2Fscripts%2Ftapdeploy.config.json) [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/lpyedge/FileGo)，或在任何有 Docker 的伺服器上：
+免輸入任何密鑰的快速部署：使用頁首的按鈕，或在任何有 Docker 的伺服器上：
 
 ```bash
 docker run -d --name filego --restart unless-stopped -p 443:8080 -v filego-data:/data/filego ghcr.io/lpyedge/filego
 docker exec filego cat /data/filego/state/auth/initial-owner-password.txt
 ```
 
-詳見[部署指南](DEPLOYMENT.zh-Hant.md)（TapDeploy、Deploy to Cloudflare、GitHub Actions、Docker、Compose），不依賴 Cloudflare。安裝器產生 Worker 簽章密鑰，初始擁有者密碼私密保存於 `auth/initial-owner-password.txt`（R2 儲存桶或 Docker 資料卷），登入 `/portal/` 後請立即變更。密碼、驗證器（TOTP）、通行密鑰為獨立登入方式，TOTP **不是**密碼之後的第二步。請保留備用登入方式。
+詳見[部署指南](DEPLOYMENT.zh-Hant.md)（TapDeploy、Deploy to Cloudflare、Docker、Compose），不依賴 Cloudflare。安裝器產生 Worker 簽章密鑰，初始擁有者密碼私密保存於 `auth/initial-owner-password.txt`（R2 儲存桶或 Docker 資料卷），登入 `/portal/` 後請立即變更。密碼、驗證器（TOTP）、通行密鑰為獨立登入方式，TOTP **不是**密碼之後的第二步。請保留備用登入方式。
 
 ## 儲存
 
