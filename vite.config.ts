@@ -1,14 +1,32 @@
 import { resolve } from 'node:path';
-import { defineConfig } from 'vite';
+import { readFileSync } from 'node:fs';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
 const webRoot = resolve(__dirname, 'src/web');
 
+// The single application version, from package.json. React pages read it via
+// `__APP_VERSION__` (see src/web/shared/app-meta.ts); the static landing
+// pages (no application script by design) get `%APP_VERSION%`/`%APP_YEAR%`
+// tokens replaced at build time.
+const APP_VERSION = (JSON.parse(readFileSync(resolve(__dirname, 'package.json'), 'utf8')) as { version: string }).version;
+const APP_YEAR = String(new Date().getFullYear());
+
+const appVersionHtml: Plugin = {
+	name: 'app-version',
+	transformIndexHtml(html) {
+		return html.replaceAll('%APP_VERSION%', APP_VERSION).replaceAll('%APP_YEAR%', APP_YEAR);
+	},
+};
+
 export default defineConfig({
 	root: webRoot,
 	publicDir: resolve(__dirname, 'public'),
-	plugins: [react(), tailwindcss()],
+	plugins: [react(), tailwindcss(), appVersionHtml],
+	define: {
+		__APP_VERSION__: JSON.stringify(APP_VERSION),
+	},
 	resolve: {
 		alias: {
 			'@': resolve(webRoot, 'shared'),

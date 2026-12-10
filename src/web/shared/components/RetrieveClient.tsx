@@ -8,6 +8,7 @@ import { homeUrlFor } from '@/lib/home';
 import { ClientError, messageKeyFor } from '@/lib/errors';
 import { AUTO_LOAD_TEXT_ITEMS, loadTexts, type TextState } from '@/lib/text-loader';
 import { AppHeader } from '@/components/AppHeader';
+import { AppFooter } from '@/components/AppFooter';
 import { IconButton } from '@/components/IconButton';
 import { AlertIcon, DownloadIcon } from '@/components/Icons';
 import { ShareFileTree } from '@/components/ShareFileTree';
@@ -154,6 +155,7 @@ export function RetrieveClient({ code }: RetrieveClientProps) {
 		<div className="min-h-screen bg-gray-50">
 			<AppHeader />
 			<main className="mx-auto max-w-6xl px-4 py-6">{body}</main>
+			<AppFooter />
 		</div>
 	);
 

@@ -3,6 +3,7 @@ import { RetrieveClient } from '@/components/RetrieveClient';
 import { cleanCodeInput, normalizeRetrievalCode, readCodeFromLocation, RETRIEVAL_CODE_LENGTH } from '@/lib/share';
 import { useI18n } from '@/i18n/I18nProvider';
 import { AppHeader } from '@/components/AppHeader';
+import { AppFooter } from '@/components/AppFooter';
 
 export default function RetrieveApp() {
 	const { t } = useI18n();
@@ -110,6 +111,7 @@ export default function RetrieveApp() {
 					<p>{t('retrieve.how3')}</p>
 				</div>
 			</main>
+			<AppFooter />
 		</div>
 	);
 }
