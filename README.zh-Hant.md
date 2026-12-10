@@ -17,22 +17,7 @@ FileGo 是面向個人單一擁有者的輕量自架檔案管理及取件碼分�
 
 ## 安裝
 
-請使用私有 R2 儲存桶或空的 Node 資料目錄部署。建議 Node.js 24。
-
-```bash
-npm ci
-npx wrangler login
-npm run deploy
-```
-
-免輸入任何密鑰的快速部署：使用頁首的按鈕，或在任何有 Docker 的伺服器上：
-
-```bash
-docker run -d --name filego --restart unless-stopped -p 443:8080 -v filego-data:/data/filego ghcr.io/lpyedge/filego
-docker exec filego cat /data/filego/state/auth/initial-owner-password.txt
-```
-
-詳見[部署指南](DEPLOYMENT.zh-Hant.md)（TapDeploy、Deploy to Cloudflare、Docker、Compose），不依賴 Cloudflare。安裝器產生 Worker 簽章密鑰，初始擁有者密碼私密保存於 `auth/initial-owner-password.txt`（R2 儲存桶或 Docker 資料卷），登入 `/portal/` 後請立即變更。密碼、驗證器（TOTP）、通行密鑰為獨立登入方式，TOTP **不是**密碼之後的第二步。請保留備用登入方式。
+FileGo 可跑在 Cloudflare Workers 或任何有 Node.js 24 / Docker 的伺服器上。請按[部署指南](DEPLOYMENT.zh-Hant.md)選擇方式（TapDeploy 一鍵、Deploy to Cloudflare、Docker、Compose）——安裝器會為你產生簽章密鑰與初始擁有者密碼。從原始碼部署請用 `npm run deploy`。密碼、驗證器（TOTP）與通行密鑰為獨立登入方式，TOTP **不是**密碼之後的第二步。
 
 ## 儲存
 

@@ -17,22 +17,7 @@ FileGo は、個人の単一オーナー向けの軽量なセルフホスト型�
 
 ## 導入
 
-非公開 R2 バケットまたは空の Node データディレクトリに導入してください。Node.js 24 を推奨します。
-
-```bash
-npm ci
-npx wrangler login
-npm run deploy
-```
-
-シークレット入力なしのクイックデプロイ：ページ上部のボタン、または Docker のある任意のサーバー：
-
-```bash
-docker run -d --name filego --restart unless-stopped -p 443:8080 -v filego-data:/data/filego ghcr.io/lpyedge/filego
-docker exec filego cat /data/filego/state/auth/initial-owner-password.txt
-```
-
-[導入ガイド](DEPLOYMENT.ja.md)（TapDeploy、Deploy to Cloudflare、Docker、Compose）を参照してください。Cloudflare は不要です。インストーラーは Worker の署名シークレットを生成し、初期オーナーパスワードは `auth/initial-owner-password.txt`（R2 バケットまたは Docker データボリューム）に非公開で保存されます。`/portal/` でサインインした後に変更してください。パスワード、認証アプリ（TOTP）、パスキーは独立した認証方式で、TOTP はパスワード入力後の第二段階では**ありません**。予備の認証方式を用意してください。
+FileGo は Cloudflare Workers または Node.js 24 / Docker のある任意のサーバーで動作します。[導入ガイド](DEPLOYMENT.ja.md)から方式を選んでください（TapDeploy ワンクリック、Deploy to Cloudflare、Docker、Compose）。署名シークレットと初期オーナーパスワードはインストーラーが生成します。ソースからデプロイする場合は `npm run deploy` を使います。パスワード、認証アプリ（TOTP）、パスキーは独立した認証方式で、TOTP はパスワード入力後の第二段階では**ありません**。
 
 ## ストレージ
 

@@ -83,7 +83,9 @@ describe('workflows', () => {
 		const release = (await import('../../.github/workflows/release.yml?raw')).default as string;
 		expect(ci).toMatch(/branches: \[main/);
 		expect(release).toContain('filego-tapdeploy.zip');
-		expect(release).toMatch(/branches: \[main\]/);
+		// Release is manual only: no CI-driven, tag-driven or push-driven publish.
+		expect(release).toContain('workflow_dispatch');
+		expect(release).not.toMatch(/workflow_run/);
 		expect(release).toContain('ghcr.io');
 		expect(ci).not.toMatch(/wrangler deploy(?! --dry-run)/);
 		expect(release).not.toMatch(/CLOUDFLARE_API_TOKEN|wrangler deploy/);

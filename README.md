@@ -17,22 +17,7 @@ FileGo is a lightweight, self-hosted file manager and code-based sharing tool fo
 
 ## Install
 
-Use a private R2 bucket or an empty Node data directory. Node.js 24 is recommended.
-
-```bash
-npm ci
-npx wrangler login
-npm run deploy
-```
-
-Quick deploy without any secret to type: use the buttons at the top, or on any server with Docker:
-
-```bash
-docker run -d --name filego --restart unless-stopped -p 443:8080 -v filego-data:/data/filego ghcr.io/lpyedge/filego
-docker exec filego cat /data/filego/state/auth/initial-owner-password.txt
-```
-
-See [deployment](DEPLOYMENT.md) (TapDeploy, Deploy to Cloudflare, Docker, Compose). Node does not require Cloudflare. The installer generates the Worker signing secret and the first Owner password is stored privately as `auth/initial-owner-password.txt` (R2 bucket or Docker data volume). Change it after signing in at `/portal/`. Password, authenticator (TOTP) and passkey are independent methods: TOTP is **not** a second step after the password. Keep another method as backup.
+FileGo runs on Cloudflare Workers or any server with Node.js 24 / Docker. Pick a path in [deployment](DEPLOYMENT.md) (TapDeploy one-click, Deploy to Cloudflare, Docker, Compose) — the installer creates the signing secret and the first Owner password for you. Deploy from source with `npm run deploy`. Password, authenticator (TOTP) and passkey are independent sign-in methods: TOTP is **not** a second step after the password.
 
 ## Storage
 
