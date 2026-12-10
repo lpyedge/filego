@@ -258,7 +258,11 @@ export function SharesPage({ csrfToken, onSignedOut }: SharesPageProps) {
 								? 'font-medium text-amber-700'
 								: 'text-gray-500';
 					return (
-						<li key={share.sessionId} data-testid="share-row" className="rounded-xl border border-gray-200 px-3 py-2 sm:px-4">
+						<li
+							key={share.sessionId}
+							data-testid="share-row"
+							className="rounded-xl border border-gray-200 px-3 py-2 transition-colors hover:bg-gray-50 sm:px-4"
+						>
 							<div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
 								{/* Row 1: code, size and the three actions */}
 								<div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
@@ -277,14 +281,18 @@ export function SharesPage({ csrfToken, onSignedOut }: SharesPageProps) {
 														size: formatBytes(share.totalSize, locale, { zero: t('size.zero'), bytes: t('size.bytes') }),
 													})}
 									</span>
-									<span className="-ml-1 inline-flex items-center">
+									<span className="ml-1 inline-flex items-center gap-x-0.5">
 										<IconButton
 											label={copied === `${share.sessionId}:link` ? t('shares.copied') : t('shares.copyLink')}
 											onClick={() => copy(`${share.sessionId}:link`, getShareLink(share.retrievalCode))}
 											align="right"
 											className="[--iconbtn-size:1.75rem]"
 										>
-											{copied === `${share.sessionId}:link` ? <CheckIcon className="text-green-600" /> : <LinkIcon />}
+											{copied === `${share.sessionId}:link` ? (
+												<CheckIcon width={16} height={16} className="text-green-600" />
+											) : (
+												<LinkIcon width={16} height={16} />
+											)}
 										</IconButton>
 										<IconButton
 											label={t('shares.rename')}
@@ -293,7 +301,7 @@ export function SharesPage({ csrfToken, onSignedOut }: SharesPageProps) {
 											align="right"
 											className="[--iconbtn-size:1.75rem]"
 										>
-											<EditIcon width={18} height={18} />
+											<EditIcon width={16} height={16} />
 										</IconButton>
 										<IconButton
 											label={t('shares.revoke')}
@@ -302,14 +310,14 @@ export function SharesPage({ csrfToken, onSignedOut }: SharesPageProps) {
 											align="right"
 											className="[--iconbtn-size:1.75rem]"
 										>
-											<TrashIcon width={18} height={18} className="text-red-600" />
+											<TrashIcon width={16} height={16} className="text-red-600" />
 										</IconButton>
 									</span>
 								</div>
 								{/* Row 2: created and expiry dates, with the extend action.
 									Own line on mobile, right column on PC. */}
 								<p
-									className="text-xs text-gray-500 sm:shrink-0 sm:self-center sm:text-right"
+									className="text-xs tabular-nums text-gray-500 sm:shrink-0 sm:self-center sm:text-right"
 									title={
 										expiresFull === null
 											? t('shares.created', { date: createdFull })
@@ -318,27 +326,29 @@ export function SharesPage({ csrfToken, onSignedOut }: SharesPageProps) {
 								>
 									{t('shares.created', { date: new Date(share.createdAt * 1000).toLocaleDateString(locale, dateFormat) })}
 									<span className="mx-1.5 text-gray-300">·</span>
-									<span className={expiryClass}>
-										{share.expiresAt === null
-											? t('retrieve.expiresNever')
-											: t('retrieve.expires', { date: new Date(share.expiresAt * 1000).toLocaleDateString(locale, dateFormat) })}
-									</span>
-									<span className="ml-1 inline-flex items-center align-middle">
-										<IconButton
-											label={t('shares.extendTitle')}
-											onClick={() => openExtend(share)}
-											disabled={busyId === share.sessionId}
-											align="right"
-											className="[--iconbtn-size:1.75rem]"
-										>
-											<ClockIcon width={18} height={18} />
-										</IconButton>
+									<span className="whitespace-nowrap">
+										<span className={expiryClass}>
+											{share.expiresAt === null
+												? t('retrieve.expiresNever')
+												: t('retrieve.expires', { date: new Date(share.expiresAt * 1000).toLocaleDateString(locale, dateFormat) })}
+										</span>
+										<span className="ml-1 inline-flex items-center align-middle">
+											<IconButton
+												label={t('shares.extendTitle')}
+												onClick={() => openExtend(share)}
+												disabled={busyId === share.sessionId}
+												align="right"
+												className="[--iconbtn-size:1.75rem]"
+											>
+												<ClockIcon width={16} height={16} />
+											</IconButton>
+										</span>
 									</span>
 								</p>
 							</div>
 							{/* Row 3: the share note, when it has one — always full width */}
 							{share.title ? (
-								<p className="mt-1 truncate text-sm text-gray-700" title={share.title}>
+								<p className="mt-1 truncate text-sm text-gray-600" title={share.title}>
 									{share.title}
 								</p>
 							) : null}
