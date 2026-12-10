@@ -61,7 +61,8 @@ test('files: mkdir, upload, list, preview, edit, download', async ({ page, reque
 	await expect(dialog).toBeVisible();
 	await expect(dialog.getByText('hello live e2e')).toBeVisible();
 	await dialog.getByRole('button', { name: 'Edit' }).click();
-	await dialog.locator('textarea').fill('edited live e2e');
+	// The editor is CodeMirror (contenteditable), not a textarea.
+	await dialog.getByRole('textbox', { name: 'hello.txt' }).fill('edited live e2e');
 	await dialog.getByRole('button', { name: 'Save' }).click();
 	await expect(dialog.getByText('edited live e2e')).toBeVisible();
 
@@ -123,10 +124,13 @@ test('files: copy into docs, delete original, move back to root', async ({ page,
 	const rootAfterDelete = (await (await request.get(`/api/admin/files?storageId=${REVIEW_ID}&path=`, { headers })).json()) as any;
 	expect((rootAfterDelete.entries as any[]).map((e: any) => e.path)).not.toContain('hello.txt');
 
-	// Move the docs copy back to the root via Up one level.
+	// Move the docs copy back to the root via Up one level (move box ticked in the Copy dialog).
 	await page.getByRole('button', { name: 'docs', exact: true }).click();
 	await page.locator('[data-entry-row="docs/hello.txt"]').getByRole('checkbox').check();
-	await toolbar.getByRole('button', { name: 'Move', exact: true }).click();
+	await toolbar.getByRole('button', { name: 'Copy', exact: true }).click();
+	const copyMoveDialog = page.getByRole('dialog', { name: 'Copy' });
+	await expect(copyMoveDialog).toBeVisible();
+	await copyMoveDialog.getByRole('checkbox', { name: 'Move (delete the originals)' }).check();
 	const moveDialog = page.getByRole('dialog', { name: 'Move' });
 	await expect(moveDialog).toBeVisible();
 	await moveDialog.getByRole('button', { name: 'e2e-review', exact: true }).click();

@@ -3,7 +3,7 @@ import { ApiError } from '../errors';
 import { readJson, json } from '../http';
 import { getSessionRecord, type SessionRecord, updateSession, requireOpen } from '../session';
 import { abortActiveMultipart } from './store';
-import { finalizeChest } from '../shares/store';
+import { finalizeChest, normalizeTitle } from '../shares/store';
 import { LIMITS } from '../limits';
 import { Env, CompleteUploadRequest, ChestFile, CompleteUploadResponse, LiveReferenceEntry } from '../types';
 import { isValidUUID, isValidValidityDays, getCurrentTimestamp, calculateExpiry } from '../utils';
@@ -12,7 +12,7 @@ import { authorizeUploadToken } from './authorization';
 
 export async function handleCompleteUpload(request: Request, env: Env, sessionId: string): Promise<Response> {
 	const payload = await authorizeUploadToken(request, env, sessionId, { issuerMustStand: true });
-	const { fileIds, validityDays, referencePaths } = await readJson<CompleteUploadRequest>(request);
+	const { fileIds, validityDays, referencePaths, title: rawTitle } = await readJson<CompleteUploadRequest>(request);
 
 	if (
 		!Array.isArray(fileIds) ||
@@ -68,6 +68,7 @@ export async function handleCompleteUpload(request: Request, env: Env, sessionId
 	const registered = new Map(current.files.map((file) => [file.fileId, file]));
 	const files = fileIds.map((id) => registered.get(id)!);
 	const shareFiles = references ? [...files, ...references.files] : files;
+	const title = normalizeTitle(rawTitle);
 	const code = await finalizeChest(
 		env.R2_STORAGE,
 		sessionId,
@@ -76,6 +77,7 @@ export async function handleCompleteUpload(request: Request, env: Env, sessionId
 			files: shareFiles,
 			expiresAt: calculateExpiry(validityDays),
 			validityDays,
+			...(title ? { title } : {}),
 			...(references
 				? {
 						source: {

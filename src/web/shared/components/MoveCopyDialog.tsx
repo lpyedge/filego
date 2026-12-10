@@ -22,13 +22,16 @@ export interface MoveCopySelection {
 	/** Renamed entry name; only set when exactly one entry is moved or copied. */
 	name: string | null;
 	overwrite: boolean;
+	/** Ticked "move" box: delete the sources after copying. Unticked means a plain copy. */
+	move: boolean;
 }
 
 /**
- * One destination picker for every move and copy: a lazily loaded storage tree with
- * an inline new-folder action, an optional rename field for single entries, and a
+ * One destination picker for copy and move: a lazily loaded storage tree with
+ * an inline new-folder action, an optional rename field for single entries, a
  * force-overwrite checkbox that defaults off (unticked conflicts auto-rename with a
- * _1, _2, ... suffix instead of failing or clobbering).
+ * _1, _2, ... suffix instead of failing or clobbering), and a move box that turns
+ * the same destination choice into a move by deleting the sources afterwards.
  */
 export function MoveCopyDialog({
 	storageId,
@@ -61,6 +64,8 @@ export function MoveCopyDialog({
 	const [dest, setDest] = useState(initialPath);
 	const [name, setName] = useState(single?.name ?? '');
 	const [overwrite, setOverwrite] = useState(false);
+	// The entry button always says Copy: ticking this turns the confirmed run into a move.
+	const [isMove, setIsMove] = useState(kind === 'move');
 	const [open, setOpen] = useState<Record<string, boolean>>({});
 	const [children, setChildren] = useState<Record<string, DirNode[]>>({});
 	const [cursors, setCursors] = useState<Record<string, string | null>>({});
@@ -255,8 +260,8 @@ export function MoveCopyDialog({
 		<DirectoryPickerDialog
 			title={
 				single
-					? t(kind === 'move' ? 'myfiles.move' : 'myfiles.copy')
-					: kind === 'move'
+					? t(isMove ? 'myfiles.move' : 'myfiles.copy')
+					: isMove
 						? t('myfiles.moveItems', { count: entries.length })
 						: t('myfiles.copyItems', { count: entries.length })
 			}
@@ -367,15 +372,26 @@ export function MoveCopyDialog({
 			newFolderAriaLabel={t('myfiles.folderName')}
 			createLabel={t('myfiles.create')}
 			newFolderAfter={
-				<label className="flex items-center gap-1 text-xs text-gray-600">
-					<input
-						type="checkbox"
-						checked={overwrite}
-						onChange={(event) => setOverwrite(event.target.checked)}
-						className="h-4 w-4 rounded border-gray-300"
-					/>
-					{t('myfiles.overwriteExisting')}
-				</label>
+				<div className="space-y-1">
+					<label className="flex items-center gap-1 text-xs text-gray-600">
+						<input
+							type="checkbox"
+							checked={overwrite}
+							onChange={(event) => setOverwrite(event.target.checked)}
+							className="h-4 w-4 rounded border-gray-300"
+						/>
+						{t('myfiles.overwriteExisting')}
+					</label>
+					<label className="flex items-center gap-1 text-xs text-gray-600">
+						<input
+							type="checkbox"
+							checked={isMove}
+							onChange={(event) => setIsMove(event.target.checked)}
+							className="h-4 w-4 rounded border-gray-300"
+						/>
+						{t('myfiles.moveDeleteSource')}
+					</label>
+				</div>
 			}
 			createError={
 				mkdirFailed ? (
@@ -391,10 +407,10 @@ export function MoveCopyDialog({
 			}
 			footerStatusTitle={destStorageId === null ? '/' : `${destStorageName}/${dest}`}
 			cancelLabel={t('common.cancel')}
-			confirmLabel={t(kind === 'move' ? 'myfiles.move' : 'myfiles.copy')}
+			confirmLabel={t(isMove ? 'myfiles.move' : 'myfiles.copy')}
 			confirmDisabled={destStorageId === null || (single ? name.trim() === '' : false)}
 			busy={busy}
-			onConfirm={() => destStorageId !== null && onSubmit({ destStorageId, destDir: dest, name: single ? name.trim() : null, overwrite })}
+			onConfirm={() => destStorageId !== null && onSubmit({ destStorageId, destDir: dest, name: single ? name.trim() : null, overwrite, move: isMove })}
 		/>
 	);
 }

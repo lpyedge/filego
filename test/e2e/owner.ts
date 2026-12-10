@@ -87,19 +87,26 @@ export async function addText(page: Page, name: string | RegExp = /Add text|テ�
 	const toggle = page.getByRole('switch', { name });
 	const bubble = page.getByRole('button', { name: /Open share window|展開分享視窗|共有ウィンドウを開く/ });
 	await toggle.or(bubble).first().waitFor();
-	await openShareWindow(page);
+	// The panel may already be open (its switch is showing): only the collapsed
+	// bubble needs opening. On mobile an open panel has no bubble and no aside,
+	// so asking to open it again would wait forever.
+	if (await bubble.isVisible()) await openShareWindow(page);
 	await toggle.click();
 }
 
 // The shared dev server keeps what earlier tests created, so a listing can span several pages: page on until the
-// entry is listed
+// entry is listed. The first page may still be loading when this runs (no rows and no Load more button yet),
+// so wait until it settles before deciding whether there are further pages.
 export async function revealEntry(page: Page, name: string): Promise<void> {
 	const row = page.locator(`[data-entry-row="${name}"]`);
 	const more = page.getByRole('button', { name: 'Load more', exact: true });
+	// "Loading..." is the first-page placeholder and the Load more label while a page loads.
+	await expect(page.getByText('Loading...')).toHaveCount(0);
 	for (let guard = 0; guard < 50 && !(await row.isVisible()); guard++) {
 		if (!(await more.first().isVisible())) break;
+		const before = await page.locator('[data-entry-row]').count();
 		await more.first().click();
-		await page.waitForLoadState('networkidle');
+		await expect.poll(async () => page.locator('[data-entry-row]').count(), { timeout: 15000 }).not.toBe(before);
 	}
 	await expect(row).toBeVisible();
 }

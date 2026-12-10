@@ -12,15 +12,17 @@ import { previewKindFor, type PreviewKind } from '@/lib/file-kind';
 // The viewer and its editor are a separate chunk: they load when a file is first opened
 const FilePreviewModal = lazy(() => import('@/components/FilePreviewModal').then((m) => ({ default: m.FilePreviewModal })));
 import {
+	CheckIcon,
 	CopyIcon,
+	ChevronDownIcon,
 	DownloadIcon,
-	EditIcon,
 	FileIcon,
 	FolderIcon,
 	LinkIcon,
 	ListIcon,
 	PlusIcon,
 	RefreshIcon,
+	RenameIcon,
 	TrashIcon,
 	UploadCloudIcon,
 } from '@/components/Icons';
@@ -34,6 +36,7 @@ import { useOsFileDrop } from './file-manager/useOsFileDrop';
 import { useSelection } from './file-manager/useSelection';
 import { planDroppedUpload } from '@/lib/drop-upload';
 import { storageTypeLabel } from '@/lib/storage-label';
+import { formatBytes } from '@/lib/format';
 import { Breadcrumbs, crumbPath } from '@/components/Breadcrumbs';
 import { InlineLoadMore, ListState } from '@/components/status';
 import { FolderToggleButton, TreeRow, TreeRowGlyph } from '@/components/ShareFileTree';
@@ -95,6 +98,33 @@ export function FileManager({
 	// Which "type a name" dialog is open: the New menu's folder and text-file entries share one
 	const [naming, setNaming] = useState<null | 'folder' | 'file'>(null);
 	const [search, setSearch] = useState('');
+	// The entry being renamed (single selection only, via its row menu). Stays a menu action
+	// rather than a toolbar button: renaming one thing never needs a persistent control.
+	const [renaming, setRenaming] = useState<FileEntry | null>(null);
+	// Listing order only: directories always stay above files, like the OS file managers.
+	// Persisted per browser, so a revisit keeps the owner's preferred order.
+	const [sortKey, setSortKey] = useState<SortKey>(() => storedSort('filego:sortKey', 'name'));
+	const [sortDir, setSortDir] = useState<SortDir>(() => storedSort('filego:sortDir', 'asc'));
+	useEffect(() => {
+		try {
+			window.localStorage.setItem('filego:sortKey', sortKey);
+			window.localStorage.setItem('filego:sortDir', sortDir);
+		} catch {
+			// Private mode: the listing still sorts, it just does not remember it
+		}
+	}, [sortKey, sortDir]);
+
+	type SortKey = 'name' | 'size' | 'modified';
+	type SortDir = 'asc' | 'desc';
+
+	function storedSort<T extends string>(key: string, fallback: T): T {
+		try {
+			const value = window.localStorage.getItem(key);
+			return (value as T) ?? fallback;
+		} catch {
+			return fallback;
+		}
+	}
 	const [preview, setPreview] = useState<Preview>(null);
 	const [shareResult, setShareResult] = useState<{ title: string; code: string } | null>(null);
 	// Providers are top-level locations: the root view lists every mount as a folder and
@@ -138,10 +168,25 @@ export function FileManager({
 	// Any reachable storage can be shared by live path.
 	const canShare = storage ? storage.available : false;
 	const segments = path === '' ? [] : path.split('/');
-	const visible = useMemo(
-		() => (search ? (entries ?? []).filter((entry) => entry.name.toLowerCase().includes(search.toLowerCase())) : (entries ?? [])),
-		[entries, search],
+	// Directories first (OS convention), then the chosen key; the name breaks ties so the
+	// order is stable between renders. Reversed as a whole for descending.
+	const compareEntries = useCallback(
+		(left: FileEntry, right: FileEntry): number => {
+			if (left.kind !== right.kind) return left.kind === 'directory' ? -1 : 1;
+			let diff: number;
+			if (sortKey === 'name') diff = left.name.localeCompare(right.name, undefined, { numeric: true, sensitivity: 'base' });
+			else if (sortKey === 'size') diff = (left.size ?? 0) - (right.size ?? 0);
+			else diff = (Date.parse(left.modifiedAt ?? '') || 0) - (Date.parse(right.modifiedAt ?? '') || 0);
+			if (diff === 0) diff = left.name.localeCompare(right.name, undefined, { numeric: true, sensitivity: 'base' });
+			return sortDir === 'asc' ? diff : -diff;
+		},
+		[sortKey, sortDir],
 	);
+	const sortList = useCallback((list: FileEntry[]): FileEntry[] => [...list].sort(compareEntries), [compareEntries]);
+	const visible = useMemo(() => {
+		const ordered = sortList(entries ?? []);
+		return search ? ordered.filter((entry) => entry.name.toLowerCase().includes(search.toLowerCase())) : ordered;
+	}, [entries, search, sortList]);
 	interface TreeNode {
 		entry: FileEntry;
 		depth: number;
@@ -165,13 +210,13 @@ export function FileManager({
 			list.map((entry) => {
 				const node: TreeNode = { entry, depth, index: register(entry), children: [] };
 				if (!search && entry.kind === 'directory' && expanded[entry.path]) {
-					node.children = build(expanded[entry.path].entries, depth + 1);
+					node.children = build(sortList(expanded[entry.path].entries), depth + 1);
 				}
 				return node;
 			});
-		const tree = build(search ? visible : (entries ?? []), 0);
+		const tree = build(search ? visible : sortList(entries ?? []), 0);
 		return { flatTree: tree, flatEntries: flat, flatByPath: byPath };
-	}, [entries, visible, search, expanded]);
+	}, [entries, visible, search, sortList, expanded]);
 
 	const {
 		selectedSet,
@@ -223,6 +268,7 @@ export function FileManager({
 		setSearch('');
 		setPreview(null);
 		setShareResult(null);
+		setRenaming(null);
 		clearSelection();
 		setMenu(null);
 		setPendingDelete(null);
@@ -368,6 +414,69 @@ export function FileManager({
 		setPendingDelete(targets);
 	};
 
+	// A sibling with the same name refuses up front; the server re-checks with 409.
+	const renameProblem = (name: string): string | null => {
+		if (!renaming || name.includes('/') || name === '.' || name === '..') return t('myfiles.invalidName');
+		const parent = renaming.path.includes('/') ? renaming.path.slice(0, renaming.path.lastIndexOf('/')) : '';
+		const clash = flatEntries.some(
+			(entry) =>
+				entry.path !== renaming.path &&
+				entry.name === name &&
+				(entry.path.includes('/') ? entry.path.slice(0, entry.path.lastIndexOf('/')) : '') === parent,
+		);
+		return clash ? t('myfiles.nameExists') : null;
+	};
+
+	const runRename = async (name: string) => {
+		if (!renaming || busy) return;
+		const target = renaming;
+		setRenaming(null);
+		if (name === target.name) return;
+		setBusy(true);
+		try {
+			await filesApi.rename(csrfToken, storageId, target.path, name, target.kind === 'file' ? target.version : undefined);
+			setMessage({ kind: 'ok', text: t('myfiles.renamed') });
+			clearSelection();
+			await reload(storageId, path);
+		} catch (error) {
+			setMessage({ kind: 'error', text: failure(error) });
+			await reload(storageId, path);
+		} finally {
+			setBusy(false);
+		}
+	};
+
+	// One folder zips as itself; several files zip under the current folder's name.
+	// A mixed selection zips its files and skips folders (only files can be bundled);
+	// several folders at once are refused with a hint instead of a partial surprise.
+	const bundleSelected = (targets: FileEntry[] = selectedEntries) => {
+		if (targets.length === 0 || busy || loading) return;
+		if (targets.length === 1 && targets[0].kind === 'directory') {
+			downloadDir(targets[0]);
+			return;
+		}
+		const files = targets.filter((entry) => entry.kind === 'file');
+		if (files.length === 0) {
+			setMessage({ kind: 'error', text: t('myfiles.bundleNeedsFiles') });
+			return;
+		}
+		const folder = path === '' ? storageId : (segments[segments.length - 1] ?? storageId);
+		setBusy(true);
+		void filesApi
+			.bundleDownload(
+				csrfToken,
+				storageId,
+				{ files: files.map((entry) => ({ path: entry.path, name: entry.name })), filename: folder },
+				`${folder}.zip`,
+			)
+			.catch((error: unknown) => {
+				setMessage({ kind: 'error', text: failure(error) });
+			})
+			.finally(() => {
+				setBusy(false);
+			});
+	};
+
 	const runDelete = async () => {
 		if (!pendingDelete || pendingDelete.length === 0) return;
 		const targets = pendingDelete;
@@ -441,9 +550,10 @@ export function FileManager({
 			void reload(storageId, path);
 		}
 	}, [transferActive, atLocations, storageId, path, reload]);
-	const doMoveCopy = async (destStorageId: string, destDir: string, name: string | null, overwrite: boolean): Promise<void> => {
+	const doMoveCopy = async (destStorageId: string, destDir: string, name: string | null, overwrite: boolean, move: boolean): Promise<void> => {
 		if (!moveCopy || transferActive) return;
-		const { kind, entries } = moveCopy;
+		const { entries } = moveCopy;
+		const kind = move ? 'move' : 'copy';
 		const target = storages.find((candidate) => candidate.id === destStorageId);
 		if (!target?.available || target.readOnly || !target.capabilities.writable) {
 			setMessage({ kind: 'error', text: t('myfiles.targetNotWritable') });
@@ -539,6 +649,45 @@ export function FileManager({
 		[t],
 	);
 
+	// The one listing-order control: one button, one menu. Keys pick the field, the last
+	// two flip the direction; the active choice carries the check so nothing needs a second row.
+	const sortKeyLabel = sortKey === 'name' ? t('myfiles.sortName') : sortKey === 'size' ? t('myfiles.sortSize') : t('myfiles.sortModified');
+	const sortItems = useCallback(
+		(): MenuItem[] => [
+			{
+				id: 'sort-name',
+				label: t('myfiles.sortName'),
+				icon: sortKey === 'name' ? <CheckIcon width={16} height={16} /> : undefined,
+				onSelect: () => setSortKey('name'),
+			},
+			{
+				id: 'sort-size',
+				label: t('myfiles.sortSize'),
+				icon: sortKey === 'size' ? <CheckIcon width={16} height={16} /> : undefined,
+				onSelect: () => setSortKey('size'),
+			},
+			{
+				id: 'sort-modified',
+				label: t('myfiles.sortModified'),
+				icon: sortKey === 'modified' ? <CheckIcon width={16} height={16} /> : undefined,
+				onSelect: () => setSortKey('modified'),
+			},
+			{
+				id: 'sort-asc',
+				label: t('myfiles.sortAsc'),
+				icon: sortDir === 'asc' ? <CheckIcon width={16} height={16} /> : undefined,
+				onSelect: () => setSortDir('asc'),
+			},
+			{
+				id: 'sort-desc',
+				label: t('myfiles.sortDesc'),
+				icon: sortDir === 'desc' ? <CheckIcon width={16} height={16} /> : undefined,
+				onSelect: () => setSortDir('desc'),
+			},
+		],
+		[t, sortKey, sortDir],
+	);
+
 	const buildItems = useCallback(
 		(targets: FileEntry[]): MenuItem[] => {
 			if (targets.length === 0) {
@@ -592,16 +741,16 @@ export function FileManager({
 					if (writable) {
 						items.push(
 							{
-								id: 'move',
-								label: t('myfiles.move'),
-								icon: <EditIcon width={16} height={16} />,
-								onSelect: () => setMoveCopy({ kind: 'move', entries: [entry] }),
-							},
-							{
 								id: 'copy',
 								label: t('myfiles.copy'),
 								icon: <CopyIcon width={16} height={16} />,
 								onSelect: () => setMoveCopy({ kind: 'copy', entries: [entry] }),
+							},
+							{
+								id: 'rename',
+								label: t('myfiles.rename'),
+								icon: <RenameIcon width={16} height={16} />,
+								onSelect: () => setRenaming(entry),
 							},
 							{
 								id: 'delete',
@@ -638,16 +787,16 @@ export function FileManager({
 				}
 				if (writable) {
 					items.push({
-						id: 'move',
-						label: t('myfiles.move'),
-						icon: <EditIcon width={16} height={16} />,
-						onSelect: () => setMoveCopy({ kind: 'move', entries: [entry] }),
-					});
-					items.push({
 						id: 'copy',
 						label: t('myfiles.copy'),
 						icon: <CopyIcon width={16} height={16} />,
 						onSelect: () => setMoveCopy({ kind: 'copy', entries: [entry] }),
+					});
+					items.push({
+						id: 'rename',
+						label: t('myfiles.rename'),
+						icon: <RenameIcon width={16} height={16} />,
+						onSelect: () => setRenaming(entry),
 					});
 					items.push({
 						id: 'delete',
@@ -668,14 +817,16 @@ export function FileManager({
 					onSelect: () => shareTargets(targets),
 				});
 			}
+			if (targets.length > 0) {
+				items.push({
+					id: 'download',
+					label: t('myfiles.download'),
+					icon: <DownloadIcon width={16} height={16} />,
+					onSelect: () => bundleSelected(targets),
+				});
+			}
 			if (writable) {
 				items.push(
-					{
-						id: 'move',
-						label: t('myfiles.move'),
-						icon: <EditIcon width={16} height={16} />,
-						onSelect: () => setMoveCopy({ kind: 'move', entries: targets }),
-					},
 					{
 						id: 'copy',
 						label: t('myfiles.copy'),
@@ -763,10 +914,6 @@ export function FileManager({
 			}
 		}
 	};
-
-	const singleSelected = selectedEntries.length === 1 ? selectedEntries[0] : null;
-	const singleIsFile = !!singleSelected && singleSelected.kind === 'file';
-	const singleIsDirectory = !!singleSelected && singleSelected.kind === 'directory';
 
 	const handlePreviewSaved = (version: string, size: number) => {
 		setPreview((current) => (current ? { ...current, entry: { ...current.entry, version, size } } : current));
@@ -1003,6 +1150,18 @@ export function FileManager({
 							placeholder={t('myfiles.search')}
 							className="min-w-0 flex-1 rounded-md border border-gray-300 px-2 py-1.5 text-sm"
 						/>
+						<MenuButton
+							label={
+								<span className="inline-flex items-center gap-1">
+									{sortKeyLabel}
+									<ChevronDownIcon width={14} height={14} />
+								</span>
+							}
+							menuLabel={t('myfiles.sort')}
+							items={sortItems()}
+							variant="secondary"
+							disabled={busy || loading}
+						/>
 						{writable && (
 							<>
 								<input type="file" multiple ref={uploadRef} className="hidden" onChange={(event) => void upload(event.target.files)} />
@@ -1053,55 +1212,27 @@ export function FileManager({
 								{selectedEntries.length > 0 ? t('myfiles.selectedCount', { count: selectedEntries.length }) : t('myfiles.selectAll')}
 							</span>
 						</label>
-						{selectedEntries.length > 0 && singleIsDirectory && (
-							<Button size="sm" disabled={busy || loading} onClick={() => singleSelected && openEntry(singleSelected)}>
-								{t('myfiles.openItem')}
-							</Button>
-						)}
-						{singleIsFile && (
-							<Button size="sm" disabled={busy || loading} onClick={() => singleSelected && openEntry(singleSelected)}>
-								{t('myfiles.preview')}
-							</Button>
-						)}
-						{singleIsFile && (
-							<Button
-								size="sm"
-								href={singleSelected ? filesApi.contentUrl(storageId, singleSelected.path) : undefined}
-								download={singleSelected?.name}
-							>
-								{t('myfiles.download')}
-							</Button>
-						)}
+						{/* Checkbox selection only offers the multi-capable actions. Opening, previewing
+							and renaming stay on the row (click / More menu), and the copy dialog itself
+							offers the move switch. */}
 						{selectedEntries.length > 0 && canShare && (
 							<Button size="sm" disabled={busy || loading} onClick={() => shareTargets(selectedEntries)}>
 								{t('myfiles.share')}
 							</Button>
 						)}
 						{selectedEntries.length > 0 && writable && (
-							<>
-								<Button size="sm" disabled={busy || loading} onClick={() => setMoveCopy({ kind: 'move', entries: selectedEntries })}>
-									{t('myfiles.move')}
-								</Button>
-								<Button size="sm" disabled={busy || loading} onClick={() => setMoveCopy({ kind: 'copy', entries: selectedEntries })}>
-									{t('myfiles.copy')}
-								</Button>
-							</>
+							<Button size="sm" disabled={busy || loading} onClick={() => setMoveCopy({ kind: 'copy', entries: selectedEntries })}>
+								{t('myfiles.copy')}
+							</Button>
+						)}
+						{selectedEntries.length > 0 && (
+							<Button size="sm" disabled={busy || loading} onClick={() => bundleSelected()}>
+								{t('myfiles.download')}
+							</Button>
 						)}
 						{selectedEntries.length > 0 && writable && (
 							<Button variant="danger" size="sm" disabled={busy || loading} onClick={() => confirmDeleteEntries(selectedEntries)}>
 								{t('myfiles.delete')}
-							</Button>
-						)}
-						{selectedEntries.length > 0 && (
-							<Button
-								variant="ghost"
-								size="sm"
-								disabled={busy || loading}
-								onClick={() => {
-									clearSelection();
-								}}
-							>
-								{t('myfiles.clearSelection')}
 							</Button>
 						)}
 					</div>
@@ -1150,6 +1281,20 @@ export function FileManager({
 						loadingMore={loading}
 						disabled={busy}
 					/>
+					{/* Current folder at a glance: counts and bytes of what is already on screen. */}
+					{!atLocations && entries !== null && entries.length > 0 && (
+						<p className="mt-2 text-xs tabular-nums text-gray-500">
+							{t('myfiles.summary', {
+								items: entries.length,
+								files: entries.filter((entry) => entry.kind === 'file').length,
+								total: formatBytes(
+									entries.reduce((sum, entry) => sum + (entry.size ?? 0), 0),
+									locale,
+									{ zero: t('size.zero'), bytes: t('size.bytes') },
+								),
+							})}
+						</p>
+					)}
 				</div>
 			)}
 
@@ -1221,6 +1366,18 @@ export function FileManager({
 				/>
 			)}
 
+			{renaming && (
+				<PromptDialog
+					title={t('myfiles.rename')}
+					label={t(renaming.kind === 'directory' ? 'myfiles.folderName' : 'myfiles.fileName')}
+					initial={renaming.name}
+					confirmLabel={t('myfiles.rename')}
+					validate={renameProblem}
+					onSubmit={(name) => void runRename(name)}
+					onCancel={() => setRenaming(null)}
+				/>
+			)}
+
 			{pendingDelete && (
 				<ConfirmDialog
 					title={t('myfiles.delete')}
@@ -1248,8 +1405,8 @@ export function FileManager({
 					initialPath={path}
 					busy={busy || transferActive}
 					onClose={() => setMoveCopy(null)}
-					onSubmit={({ destStorageId, destDir, name, overwrite }) => {
-						void doMoveCopy(destStorageId, destDir, name, overwrite);
+					onSubmit={({ destStorageId, destDir, name, overwrite, move }) => {
+						void doMoveCopy(destStorageId, destDir, name, overwrite, move);
 					}}
 				/>
 			)}

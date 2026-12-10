@@ -1,6 +1,6 @@
 import { requireOwner } from '../auth/sessions';
 import { ApiError } from '../errors';
-import { validatePath } from './paths';
+import { validatePath, validateSegment } from './paths';
 import { readJson, json } from '../http';
 import { LIMITS } from '../limits';
 import { resolveStorage, requireStorageId, requireWritable } from '../storages';
@@ -98,6 +98,52 @@ export async function handleCopyMove(request: Request, env: Env, kind: 'copy' | 
 		overwrite: body.overwrite === true,
 	});
 	return json(result, result.state === 'continue' ? 202 : 200, { 'Cache-Control': 'no-store' });
+}
+
+// POST /api/admin/files/rename {storageId, source, name, expectedVersion?} - Renames one file or
+// directory within its own folder. Files rename on every provider through the single-file move
+// channel; directories rename where the provider moves them natively (same-filesystem rename),
+// otherwise 422 with CAPABILITY_NOT_SUPPORTED. Never overwrites: an existing name is 409.
+export async function handleRename(request: Request, env: Env): Promise<Response> {
+	await requireOwner(request, env.R2_STORAGE, env.JWT_SECRET, { mutating: true });
+	const body = await readJson<{
+		storageId?: unknown;
+		source?: unknown;
+		name?: unknown;
+		expectedVersion?: unknown;
+	}>(request);
+	const resolved = await resolveStorage(env, requireStorageId(body.storageId));
+	requireWritable(resolved.info);
+	const source = validatePath(body.source);
+	if (typeof body.name !== 'string') throw new ApiError(400, 'INVALID_PATH', 'Invalid file name');
+	validateSegment(body.name);
+	if (body.expectedVersion !== undefined && typeof body.expectedVersion !== 'string') {
+		throw new ApiError(400, 'INVALID_REQUEST', 'Invalid expected version');
+	}
+	const cut = source.lastIndexOf('/');
+	const directory = cut < 0 ? '' : source.slice(0, cut);
+	const current = cut < 0 ? source : source.slice(cut + 1);
+	if (current === body.name) return json({ renamed: true, path: source }, 200, { 'Cache-Control': 'no-store' });
+	const target = directory === '' ? body.name : `${directory}/${body.name}`;
+	validatePath(target);
+	const input = {
+		kind: 'move' as const,
+		storageId: resolved.info.id,
+		targetStorageId: resolved.info.id,
+		source,
+		target,
+		operationId: generateUUID(),
+		expectedVersion: body.expectedVersion as string | undefined,
+		overwrite: false,
+	};
+	// A move copies first and deletes the source second: the engine's single-file
+	// channel reports the deletion as a continuation, so finish it here before answering.
+	// Either both sides agree (renamed) or the copy outcome is explicit and the source is kept.
+	let result = await transferFile(env, input);
+	if (result.stage === 'delete' && result.state === 'continue' && result.cursor) {
+		result = await transferFile(env, { ...input, cursor: result.cursor });
+	}
+	return json({ renamed: true, path: target, ...result }, 200, { 'Cache-Control': 'no-store' });
 }
 
 // POST /api/admin/files/batch {storageId, operations:[{action, ...}]} - Bounded, per-item results, never atomic

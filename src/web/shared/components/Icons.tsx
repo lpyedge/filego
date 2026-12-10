@@ -218,6 +218,15 @@ export const EditIcon = (p: IconProps) => (
 	</Icon>
 );
 
+// A tag: the rename entry point. A pencil already means move elsewhere in the product,
+// so renaming gets its own "label this" mark instead of a second pencil.
+export const RenameIcon = (p: IconProps) => (
+	<Icon {...p}>
+		<path d="M20.6 13.4 11 3.8a2 2 0 0 0-1.4-.6H4a1 1 0 0 0-1 1v5.6c0 .5.2 1 .6 1.4l9.6 9.6a2 2 0 0 0 2.8 0l4.6-4.6a2 2 0 0 0 0-2.8Z" />
+		<circle cx="7.5" cy="7.5" r="1" fill="currentColor" stroke="none" />
+	</Icon>
+);
+
 export const SettingsIcon = (p: IconProps) => (
 	<Icon {...p}>
 		<circle cx="12" cy="12" r="3" />

@@ -154,7 +154,7 @@ describe('file manager operation logic', () => {
 			'myfiles.selectItem',
 			'myfiles.selectedCount',
 			'myfiles.selectAll',
-			'myfiles.clearSelection',
+			'myfiles.moveDeleteSource',
 			'myfiles.openItem',
 			'myfiles.move',
 			'myfiles.deleteConfirmMultiple',

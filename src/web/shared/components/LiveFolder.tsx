@@ -139,7 +139,7 @@ function LiveDirNode({
 				body={<RowBody name={displayName} kind="directory" meta={{ modifiedAt: modifiedAt ?? null }} onPress={toggle} />}
 				actions={
 					<DownloadIconButton
-						label={t('retrieve.downloadDir')}
+						label={t('retrieve.download')}
 						disabled={bundleBusy}
 						onPress={() => onBundle({ rootId, path }, bundleName)}
 					/>

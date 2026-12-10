@@ -42,7 +42,10 @@ test('failed move retries after the conflict is cleared', async ({ page, request
 
 	// Move without overwrite onto the existing name: the item fails.
 	await page.locator('[data-entry-row="hello.txt"]').getByRole('checkbox').check();
-	await toolbar.getByRole('button', { name: 'Move', exact: true }).click();
+	await toolbar.getByRole('button', { name: 'Copy', exact: true }).click();
+	const copyMoveDialog = page.getByRole('dialog', { name: 'Copy' });
+	await expect(copyMoveDialog).toBeVisible();
+	await copyMoveDialog.getByRole('checkbox', { name: 'Move (delete the originals)' }).check();
 	const moveDialog = page.getByRole('dialog', { name: 'Move' });
 	await expect(moveDialog).toBeVisible();
 	await moveDialog.getByRole('button', { name: 'docs', exact: true }).click();

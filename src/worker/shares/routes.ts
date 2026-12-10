@@ -8,8 +8,18 @@ import { validatePath, validateSegment } from '../files/paths';
 import { json, readJson, sessionErrorToApi } from '../http';
 import { LIMITS } from '../limits';
 import { enforceRateLimit, enforceGlobalRateLimit } from '../ratelimit';
-import { SessionError, abandonSession } from '../session';
-import { SHARES_PAGE_DEFAULT, SHARES_PAGE_MAX, listShares, extendShare, revokeShare, getChest, finalizeChest } from './store';
+import { SessionError, abandonSession, getSessionRecord } from '../session';
+import {
+	SHARES_PAGE_DEFAULT,
+	SHARES_PAGE_MAX,
+	listShares,
+	extendShare,
+	revokeShare,
+	getChest,
+	finalizeChest,
+	updateShareTitle,
+	normalizeTitle,
+} from './store';
 import { fileKey } from '../storage/keys';
 import { openSession } from '../uploads/store';
 import { Env, ChestFile, RetrieveChestResponse, ChestManifest, ReferenceLocation } from '../types';
@@ -49,17 +59,29 @@ export async function handleListShares(request: Request, env: Env): Promise<Resp
 	return json(await listShares(env.R2_STORAGE, getCurrentTimestamp(), limit, cursor), 200, { 'Cache-Control': 'no-store' });
 }
 
-// PATCH /api/admin/shares/:sessionId {validityDays} - Owner moves a live share's expiry later, or to permanent (-1)
+// PATCH /api/admin/shares/:sessionId {validityDays?, title?} - Owner moves a live share's expiry later,
+// or permanent (-1), and/or renames its label. Either field may be omitted; at least one must be present.
 export async function handleExtendShare(request: Request, env: Env, sessionId: string): Promise<Response> {
 	await requireOwner(request, env.R2_STORAGE, env.JWT_SECRET, { mutating: true });
 	if (!isValidUUID(sessionId)) throw new ApiError(404, 'SHARE_NOT_FOUND', 'Share not found');
-	const { validityDays } = await readJson<{ validityDays?: unknown }>(request);
-	if (!isValidValidityDays(validityDays)) {
+	const { validityDays, title: rawTitle } = await readJson<{ validityDays?: unknown; title?: unknown }>(request);
+	const wantsTitle = rawTitle !== undefined;
+	const title = wantsTitle ? normalizeTitle(rawTitle) : undefined;
+	if (validityDays === undefined && !wantsTitle) {
+		throw new ApiError(400, 'INVALID_REQUEST', 'Nothing to update');
+	}
+	if (validityDays !== undefined && !isValidValidityDays(validityDays)) {
 		throw new ApiError(400, 'INVALID_REQUEST', 'validityDays must be one of 1, 3, 7, 14, 30, 90 or -1 (permanent)');
 	}
 	try {
-		const expiresAt = await extendShare(env.R2_STORAGE, sessionId, validityDays, getCurrentTimestamp());
-		return json({ expiresAt }, 200, { 'Cache-Control': 'no-store' });
+		const expiresAt =
+			validityDays === undefined
+				? ((await getSessionRecord(env.R2_STORAGE, sessionId))?.record.expiresAt ?? null)
+				: await extendShare(env.R2_STORAGE, sessionId, validityDays, getCurrentTimestamp());
+		if (wantsTitle) await updateShareTitle(env.R2_STORAGE, sessionId, title);
+		return json({ expiresAt, title: title === undefined && !wantsTitle ? undefined : (title ?? null) }, 200, {
+			'Cache-Control': 'no-store',
+		});
 	} catch (error) {
 		if (error instanceof SessionError && (error.code === 'NOT_FOUND' || error.code === 'INVALID_TRANSITION')) {
 			throw new ApiError(404, 'SHARE_NOT_FOUND', 'Share not found');
@@ -156,6 +178,7 @@ export async function handleRetrieveChest(request: Request, env: Env): Promise<R
 		...(cursor !== undefined ? { cursor } : {}),
 		chestToken: await createChestJWT(manifest.sessionId, body.code, manifest.expiresAt, env.JWT_SECRET),
 		expiryDate: manifest.expiresAt ? new Date(manifest.expiresAt * 1000).toISOString() : null,
+		title: typeof manifest.title === 'string' && manifest.title !== '' ? manifest.title : null,
 	};
 	return json(response, 200, { 'Cache-Control': 'no-store' });
 }
@@ -523,7 +546,7 @@ function isReferenceFile(manifest: ChestManifest, fileId: string): boolean {
 // Store file or directory roots, not a snapshot of directory contents.
 export async function handleCreateReferenceShare(request: Request, env: Env): Promise<Response> {
 	await requireOwner(request, env.R2_STORAGE, env.JWT_SECRET, { mutating: true });
-	const body = await readJson<{ storageId?: unknown; paths?: unknown; validityDays?: unknown }>(request);
+	const body = await readJson<{ storageId?: unknown; paths?: unknown; validityDays?: unknown; title?: unknown }>(request);
 	if (!Array.isArray(body.paths) || body.paths.length === 0 || body.paths.length > LIMITS.maxBatchOperations)
 		throw new ApiError(400, 'INVALID_REQUEST', 'Invalid paths list');
 	const validityDays = body.validityDays === undefined ? -1 : body.validityDays;
@@ -542,6 +565,7 @@ export async function handleCreateReferenceShare(request: Request, env: Env): Pr
 	const sessionId = generateUUID();
 	const createdAt = getCurrentTimestamp();
 	const expiresAt = calculateExpiry(validityDays);
+	const title = normalizeTitle(body.title);
 	await openSession(bucket, sessionId, createdAt);
 	try {
 		const code = await finalizeChest(
@@ -552,6 +576,7 @@ export async function handleCreateReferenceShare(request: Request, env: Env): Pr
 				files,
 				expiresAt,
 				validityDays,
+				...(title !== undefined ? { title } : {}),
 				source: { kind: 'reference', storageId, entries },
 			},
 			dataBucket(env),

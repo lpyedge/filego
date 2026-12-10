@@ -11,6 +11,8 @@ export interface ShareRecord {
 	fileCount: number;
 	dirCount: number;
 	totalSize: number;
+	/** Owner-given label; null when the share has none. */
+	title?: string | null;
 }
 
 export interface SharePage {
@@ -39,6 +41,12 @@ export const sharesApi = {
 		call<SharePage>('GET', `/api/admin/shares?limit=20${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`),
 	extend: (csrf: string, sessionId: string, validityDays: ValidityDays) =>
 		call<{ expiresAt: number | null }>('PATCH', `/api/admin/shares/${encodeURIComponent(sessionId)}`, { csrf, body: { validityDays } }),
+	/** Renames a share's label; an empty title clears it. Expiry is untouched. */
+	rename: (csrf: string, sessionId: string, title: string) =>
+		call<{ expiresAt: number | null; title: string | null }>('PATCH', `/api/admin/shares/${encodeURIComponent(sessionId)}`, {
+			csrf,
+			body: { title },
+		}),
 	revoke: (csrf: string, sessionId: string) =>
 		call<{ revoked: boolean; contentRemoved: boolean }>('DELETE', `/api/admin/shares/${encodeURIComponent(sessionId)}`, { csrf }),
 };

@@ -55,7 +55,7 @@ import {
 import { handleRcloneStatus, handleRcloneInstall, handleRcloneUpdate, handleRcloneCheck, handleRcloneToggle } from './rclone/manager';
 import { handleRcProviders, handleRcCreateSession, handleRcSession } from './rclone/config-session';
 import { handleRcloneExport, handleRcloneImport } from './rclone/config-backup';
-import { handleMkdir, handleDeleteFile, handleCopyMove, handleFilesBatch } from './files/routes';
+import { handleMkdir, handleDeleteFile, handleCopyMove, handleRename, handleFilesBatch } from './files/routes';
 import { withApiHeaders, errorResponse, sessionErrorToApi } from './http';
 import { resolveRateLimitScope } from './ratelimit';
 import { SessionError } from './session';
@@ -350,6 +350,10 @@ async function routeApi(request: Request, env: Env, path: string): Promise<Respo
 
 		if (path === '/api/admin/files/delete' && method === 'POST') {
 			return await handleDeleteFile(request, env);
+		}
+
+		if (path === '/api/admin/files/rename' && method === 'POST') {
+			return await handleRename(request, env);
 		}
 
 		if (path === '/api/admin/files/copy' && method === 'POST') {

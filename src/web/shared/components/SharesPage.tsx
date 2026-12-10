@@ -1,11 +1,13 @@
 import { PageCard } from '@/components/PageCard';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { PromptDialog } from '@/components/PromptDialog';
 import { ListState } from '@/components/status';
 import { Button } from '@/components/ui';
 import { IconButton } from '@/components/IconButton';
 import { Toast } from '@/components/Toast';
-import { CheckIcon, LinkIcon, ListIcon, RefreshIcon, TrashIcon } from '@/components/Icons';
+import { CheckIcon, ChevronDownIcon, EditIcon, LinkIcon, ListIcon, RefreshIcon, TrashIcon } from '@/components/Icons';
+import { MenuButton } from '@/components/Menu';
 import { sharesApi, ShareRecord } from '@/lib/shares-api';
 import { AuthRequestError } from '@/lib/auth-api';
 import { codeKeyFor } from '@/lib/errors';
@@ -45,8 +47,30 @@ export function SharesPage({ csrfToken, onSignedOut }: SharesPageProps) {
 	const [message, setMessage] = useState<{ kind: 'error' | 'ok'; text: string } | null>(null);
 	const [busyId, setBusyId] = useState<string | null>(null);
 	const [pendingRevoke, setPendingRevoke] = useState<ShareRecord | null>(null);
+	const [pendingRename, setPendingRename] = useState<ShareRecord | null>(null);
 	const { copied, flash } = useCopyFeedback<string>();
 	const [extendDays, setExtendDays] = useState<Record<string, ValidityDays>>({});
+	// Listing helpers only: searching and sorting never refetch, they filter what is on screen.
+	const [query, setQuery] = useState('');
+	type ShareSort = 'newest' | 'oldest' | 'expiring';
+	const [shareSort, setShareSort] = useState<ShareSort>('newest');
+	const displayed = useMemo(() => {
+		const needle = query.trim().toLowerCase();
+		const filtered = (shares ?? []).filter(
+			(share) => needle === '' || share.retrievalCode.toLowerCase().includes(needle) || (share.title ?? '').toLowerCase().includes(needle),
+		);
+		const ordered = [...filtered];
+		if (shareSort === 'newest') ordered.sort((left, right) => right.createdAt - left.createdAt);
+		else if (shareSort === 'oldest') ordered.sort((left, right) => left.createdAt - right.createdAt);
+		else
+			ordered.sort((left, right) => {
+				if (left.expiresAt === null && right.expiresAt === null) return right.createdAt - left.createdAt;
+				if (left.expiresAt === null) return 1;
+				if (right.expiresAt === null) return -1;
+				return left.expiresAt - right.expiresAt;
+			});
+		return ordered;
+	}, [shares, query, shareSort]);
 
 	const failure = useCallback(
 		(error: unknown) => {
@@ -128,6 +152,22 @@ export function SharesPage({ csrfToken, onSignedOut }: SharesPageProps) {
 		}
 	};
 
+	const runRename = async (title: string) => {
+		if (!pendingRename || busyId !== null) return;
+		const target = pendingRename;
+		setPendingRename(null);
+		setBusyId(target.sessionId);
+		try {
+			const { title: saved } = await sharesApi.rename(csrfToken, target.sessionId, title);
+			setShares((current) => current?.map((item) => (item.sessionId === target.sessionId ? { ...item, title: saved } : item)) ?? null);
+			setMessage({ kind: 'ok', text: t('myfiles.renamed') });
+		} catch (error) {
+			setMessage({ kind: 'error', text: failure(error) });
+		} finally {
+			setBusyId(null);
+		}
+	};
+
 	return (
 		<PageCard
 			title={t('shares.title')}
@@ -140,8 +180,49 @@ export function SharesPage({ csrfToken, onSignedOut }: SharesPageProps) {
 		>
 			{message && <Toast kind={message.kind} text={message.text} onClose={() => setMessage(null)} position="top" />}
 
+			<div className="mb-3 flex flex-wrap items-center gap-2">
+				<input
+					type="search"
+					value={query}
+					onChange={(event) => setQuery(event.target.value)}
+					placeholder={t('shares.search')}
+					className="min-w-0 flex-1 rounded-md border border-gray-300 px-2 py-1.5 text-sm"
+				/>
+				<MenuButton
+					label={
+						<span className="inline-flex items-center gap-1">
+							{t(shareSort === 'newest' ? 'shares.sortNewest' : shareSort === 'oldest' ? 'shares.sortOldest' : 'shares.sortExpiring')}
+							<ChevronDownIcon width={14} height={14} />
+						</span>
+					}
+					menuLabel={t('shares.sort')}
+					items={[
+						{
+							id: 'sort-newest',
+							label: t('shares.sortNewest'),
+							icon: shareSort === 'newest' ? <CheckIcon width={16} height={16} /> : undefined,
+							onSelect: () => setShareSort('newest'),
+						},
+						{
+							id: 'sort-oldest',
+							label: t('shares.sortOldest'),
+							icon: shareSort === 'oldest' ? <CheckIcon width={16} height={16} /> : undefined,
+							onSelect: () => setShareSort('oldest'),
+						},
+						{
+							id: 'sort-expiring',
+							label: t('shares.sortExpiring'),
+							icon: shareSort === 'expiring' ? <CheckIcon width={16} height={16} /> : undefined,
+							onSelect: () => setShareSort('expiring'),
+						},
+					]}
+					variant="secondary"
+					disabled={loading && shares === null}
+				/>
+			</div>
+
 			<ul className="space-y-2">
-				{shares?.map((share) => {
+				{displayed.map((share) => {
 					const dateFormat: Intl.DateTimeFormatOptions = { dateStyle: 'medium' };
 					const fullFormat: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'short' };
 					const createdFull = new Date(share.createdAt * 1000).toLocaleString(locale, fullFormat);
@@ -177,6 +258,11 @@ export function SharesPage({ csrfToken, onSignedOut }: SharesPageProps) {
 							<div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
 								{/* Left: what the share is, and when it ends */}
 								<div className="min-w-0 flex-1 pr-8 sm:pr-2">
+									{share.title ? (
+										<p className="truncate text-sm font-medium text-gray-900" title={share.title}>
+											{share.title}
+										</p>
+									) : null}
 									<div className="flex flex-wrap items-center gap-x-2 gap-y-1">
 										<code className="font-mono text-base font-semibold tracking-wider text-gray-900">{share.retrievalCode}</code>
 										<span className="text-xs text-gray-500">
@@ -200,6 +286,14 @@ export function SharesPage({ csrfToken, onSignedOut }: SharesPageProps) {
 												className="[--iconbtn-size:1.75rem]"
 											>
 												{copied === `${share.sessionId}:link` ? <CheckIcon className="text-green-600" /> : <LinkIcon />}
+											</IconButton>
+											<IconButton
+												label={t('shares.rename')}
+												onClick={() => setPendingRename(share)}
+												disabled={busyId === share.sessionId}
+												className="[--iconbtn-size:1.75rem]"
+											>
+												<EditIcon width={18} height={18} />
 											</IconButton>
 										</span>
 									</div>
@@ -267,6 +361,18 @@ export function SharesPage({ csrfToken, onSignedOut }: SharesPageProps) {
 				moreLabel={t('shares.loadMore')}
 				loadingMore={loading}
 			/>
+
+			{pendingRename && (
+				<PromptDialog
+					title={t('shares.rename')}
+					label={t('share.titleLabel')}
+					initial={pendingRename.title ?? ''}
+					maxLength={120}
+					confirmLabel={t('shares.rename')}
+					onSubmit={(title) => void runRename(title)}
+					onCancel={() => setPendingRename(null)}
+				/>
+			)}
 
 			{pendingRevoke && (
 				<ConfirmDialog

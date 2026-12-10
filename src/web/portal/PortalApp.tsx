@@ -10,6 +10,7 @@ import { UploadProgress } from '@/components/UploadProgress';
 import { ShareResult } from '@/components/ShareResult';
 import { useFileGo } from '@/hooks/useFileGo';
 import { FileGoAPI } from '@/lib/api';
+import { fieldInputRelaxedClass } from '@/components/ui';
 import { authApi, AuthMethodsStatus } from '@/lib/auth-api';
 import { AuthMethodPicker } from '@/components/AuthMethodPicker';
 import { SecurityPage } from '@/components/SecurityPage';
@@ -94,6 +95,7 @@ export default function PortalApp() {
 	const { t } = useI18n();
 	const [texts, setTexts] = useState<string[]>([]);
 	const [validityDays, setValidityDays] = useState<ValidityDays>(7);
+	const [shareTitle, setShareTitle] = useState('');
 	const [uploadResult, setUploadResult] = useState<string | null>(null);
 	const [sessionData, setSessionData] = useState<{ sessionId: string; uploadToken: string } | null>(null);
 
@@ -230,6 +232,7 @@ export default function PortalApp() {
 		setUploadResult(code);
 		setTexts([]);
 		setRefFiles([]);
+		setShareTitle('');
 		setSessionData(null);
 	};
 
@@ -239,6 +242,7 @@ export default function PortalApp() {
 	const runUpload = async (retry: boolean) => {
 		if (uploadInFlight.current) return;
 		const textItems = buildTextItems();
+		const title = shareTitle.trim() === '' ? undefined : shareTitle.trim().slice(0, 120);
 
 		// Everything was uploaded and only the answer to Complete is missing: ask again in the same
 		// session (it gives the same share). This holds for the normal Upload button too, because
@@ -246,7 +250,7 @@ export default function PortalApp() {
 		if (sessionData && hasPendingCompletion(sessionData.sessionId)) {
 			uploadInFlight.current = true;
 			try {
-				const result = await retryUpload(sessionData.sessionId, sessionData.uploadToken, [], textItems, validityDays);
+				const result = await retryUpload(sessionData.sessionId, sessionData.uploadToken, [], textItems, validityDays, title);
 				finishShare(result.retrievalCode);
 			} catch (error) {
 				console.error('Completing again failed:', error);
@@ -289,8 +293,8 @@ export default function PortalApp() {
 			try {
 				const references = refFiles.map((ref) => ({ storageId: ref.storageId, path: ref.path, name: ref.display }));
 				const result = retry
-					? await retryUpload(session.sessionId, session.uploadToken, [], textItems, validityDays)
-					: await uploadWithSession(session.sessionId, session.uploadToken, [], textItems, validityDays, references);
+					? await retryUpload(session.sessionId, session.uploadToken, [], textItems, validityDays, title)
+					: await uploadWithSession(session.sessionId, session.uploadToken, [], textItems, validityDays, references, title);
 				finishShare(result.retrievalCode);
 			} catch (error) {
 				console.error('Upload failed:', error);
@@ -468,6 +472,16 @@ export default function PortalApp() {
 					</div>
 				)}
 				<TextInput values={texts} onChange={setTexts} />
+				<label className="block">
+					<span className="mb-1 block text-sm font-medium text-gray-700">{t('share.titleLabel')}</span>
+					<input
+						value={shareTitle}
+						maxLength={120}
+						onChange={(event) => setShareTitle(event.target.value)}
+						placeholder={t('share.titlePlaceholder')}
+						className={fieldInputRelaxedClass}
+					/>
+				</label>
 				<ExpirySelector value={validityDays} onChange={setValidityDays} />
 
 				<button

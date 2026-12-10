@@ -49,6 +49,8 @@ export interface RetrieveResponse {
 	chestToken: string;
 	// null for a permanent chest
 	expiryDate: string | null;
+	// Owner-given share label; null when the share has none
+	title?: string | null;
 }
 
 export interface TextItem {

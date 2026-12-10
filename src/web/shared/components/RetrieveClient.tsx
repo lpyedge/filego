@@ -5,6 +5,7 @@ import { LiveFolder } from '@/components/LiveFolder';
 import { describeExpiry } from '@/lib/expiry';
 import { useFormatBytes } from '@/hooks/useFormatBytes';
 import { homeUrlFor } from '@/lib/home';
+import { copyText } from '@/lib/clipboard';
 import { ClientError, messageKeyFor } from '@/lib/errors';
 import { AUTO_LOAD_TEXT_ITEMS, loadTexts, type TextState } from '@/lib/text-loader';
 import { AppHeader } from '@/components/AppHeader';
@@ -30,7 +31,11 @@ export function RetrieveClient({ code }: RetrieveClientProps) {
 	const [files, setFiles] = useState<FileWithContent[]>([]);
 	const [revision, setRevision] = useState(0);
 	const [expiryDate, setExpiryDate] = useState<string | null>(null);
+	const [shareTitle, setShareTitle] = useState<string | null>(null);
 	const [chestToken, setChestToken] = useState<string>('');
+	// Expanded and copied notes are tracked by file id; everything else stays collapsed.
+	const [expandedTexts, setExpandedTexts] = useState<Set<string>>(new Set());
+	const [copiedText, setCopiedText] = useState<string | null>(null);
 	// A failed single download is reported next to the list, never as a failure of the whole retrieval
 	const [downloadError, setDownloadError] = useState<string | null>(null);
 
@@ -47,15 +52,19 @@ export function RetrieveClient({ code }: RetrieveClientProps) {
 		const controller = new AbortController();
 		setFiles([]);
 		setExpiryDate(null);
+		setShareTitle(null);
 		setChestToken('');
 		setDownloadError(null);
 		setTexts({});
+		setExpandedTexts(new Set());
+		setCopiedText(null);
 
 		retrieve(code, controller.signal)
 			.then((result) => {
 				if (controller.signal.aborted) return;
 				setFiles(result.files);
 				setExpiryDate(result.expiryDate);
+				setShareTitle(result.title?.trim() ? result.title : null);
 				setChestToken(result.chestToken);
 				// The first few text items appear by themselves; the others wait to be asked for, so
 				// opening a share never spends the whole per-minute authorization budget at once.
@@ -85,6 +94,26 @@ export function RetrieveClient({ code }: RetrieveClientProps) {
 	}, [code, retrieve, revision]);
 
 	// One text item on request, or again after it failed. Never affects the other items or the page.
+	const toggleExpanded = (fileId: string) => {
+		setExpandedTexts((current) => {
+			const next = new Set(current);
+			if (next.has(fileId)) next.delete(fileId);
+			else next.add(fileId);
+			return next;
+		});
+	};
+
+	const copyNoteText = async (fileId: string, content: string) => {
+		if (!(await copyText(content))) {
+			setDownloadError(t('share.copyFailed'));
+			return;
+		}
+		setCopiedText(fileId);
+		window.setTimeout(() => {
+			setCopiedText((current) => (current === fileId ? null : current));
+		}, 2000);
+	};
+
 	const requestText = (fileId: string) => {
 		const controller = new AbortController();
 		textControllers.current.add(controller);
@@ -188,6 +217,7 @@ export function RetrieveClient({ code }: RetrieveClientProps) {
 					<h1 className="text-xl font-semibold text-gray-900">{t('retrieve.pageTitle')}</h1>
 					<Button onClick={() => setRevision((value) => value + 1)}>{t('myfiles.refresh')}</Button>
 				</div>
+				{shareTitle ? <p className="mt-1 truncate text-sm font-medium text-gray-900">{shareTitle}</p> : null}
 				<div className="mt-1 flex items-center justify-between gap-3">
 					<p className="min-w-0 truncate text-sm text-gray-600">
 						{t('retrieve.codeLabel')} <code className="font-mono font-semibold tracking-wider text-blue-700">{code}</code>
@@ -253,7 +283,7 @@ export function RetrieveClient({ code }: RetrieveClientProps) {
 								}}
 								downloadLabel={() => t('retrieve.download')}
 								onDownloadDir={(dir) => void downloadDir(dir)}
-								downloadDirLabel={() => t('retrieve.downloadDir')}
+								downloadDirLabel={() => t('retrieve.download')}
 								onDownloadUnavailable={(item) => {
 									const file = files.find((candidate) => candidate.fileId === item.key);
 									setDownloadError(file?.alive === false ? t('retrieve.fileDeleted') : t('error.generic'));
@@ -295,9 +325,29 @@ export function RetrieveClient({ code }: RetrieveClientProps) {
 													</IconButton>
 												</div>
 												{text.status === 'loaded' ? (
-													<pre className="max-h-24 overflow-hidden whitespace-pre-wrap font-mono text-sm text-gray-900">
-														{text.content.length > TEXT_PREVIEW_CHARS ? `${text.content.slice(0, TEXT_PREVIEW_CHARS)}…` : text.content}
-													</pre>
+													<>
+														<pre
+															className={
+																expandedTexts.has(file.fileId)
+																	? 'whitespace-pre-wrap break-words font-mono text-sm text-gray-900'
+																	: 'max-h-24 overflow-hidden whitespace-pre-wrap font-mono text-sm text-gray-900'
+															}
+														>
+															{expandedTexts.has(file.fileId) || text.content.length <= TEXT_PREVIEW_CHARS
+																? text.content
+																: `${text.content.slice(0, TEXT_PREVIEW_CHARS)}…`}
+														</pre>
+														<div className="mt-2 flex flex-wrap gap-2">
+															{text.content.length > TEXT_PREVIEW_CHARS && (
+																<Button size="sm" onClick={() => toggleExpanded(file.fileId)}>
+																	{expandedTexts.has(file.fileId) ? t('retrieve.showLess') : t('retrieve.showMore')}
+																</Button>
+															)}
+															<Button size="sm" onClick={() => void copyNoteText(file.fileId, text.content)}>
+																{copiedText === file.fileId ? t('myfiles.copied') : t('myfiles.copyText')}
+															</Button>
+														</div>
+													</>
 												) : text.status === 'loading' ? (
 													<p className="text-sm text-gray-500">{t('retrieve.loadingText')}</p>
 												) : (

@@ -59,6 +59,8 @@ export interface ChestManifest {
 	// Upload session start (upload JWT iat); locates the session's pending marker
 	createdAt: number;
 	expiresAt: number | null;
+	// Owner-given label for the share records list and the retrieval page. Absent on older shares.
+	title?: string;
 	files: ChestFile[];
 	source?: ChestSource;
 }
@@ -110,6 +112,8 @@ export interface CompleteMultipartUploadResponse {
 export interface CompleteUploadRequest {
 	fileIds: string[];
 	validityDays: number; // 1, 3, 7, 14, 30, 90, or -1 for permanent
+	// Owner-given label for the share. Trimmed server-side; empty means untitled.
+	title?: unknown;
 	// Managed file/directory paths to attach as live references (nothing is copied).
 	// Combined with fileIds into one share; may be the only content.
 	referencePaths?: Array<{ storageId?: unknown; path?: unknown; name?: unknown }>;
@@ -125,6 +129,7 @@ export interface RetrieveChestResponse {
 	files: ChestFile[];
 	chestToken: string;
 	expiryDate: string | null;
+	title: string | null;
 }
 
 // JWT Payload types

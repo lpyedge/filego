@@ -298,6 +298,16 @@ export const filesApi = {
 		return write(csrfToken, '/api/admin/files/mkdir', { storageId, path });
 	},
 
+	/** Renames one file or directory within its own folder. Directories rename where the provider supports it. */
+	rename(csrfToken: string, storageId: string, source: string, name: string, expectedVersion?: string): Promise<{ path: string }> {
+		return write(csrfToken, '/api/admin/files/rename', {
+			storageId,
+			source,
+			name,
+			...(expectedVersion !== undefined ? { expectedVersion } : {}),
+		});
+	},
+
 	remove(csrfToken: string, storageId: string, entry: FileEntry, recursive = entry.kind === 'directory'): Promise<void> {
 		return write(csrfToken, '/api/admin/files/delete', {
 			storageId,

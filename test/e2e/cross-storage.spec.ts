@@ -79,9 +79,10 @@ test('copy and move across providers from the storage picker', async ({ page, re
 	// Move across providers with a rename: the source file must leave its mount.
 	const movedName = `moved-${tag}.txt`;
 	await page.locator(`[data-entry-row="${fileName}"]`).getByRole('checkbox').check();
-	await page.getByRole('toolbar').getByRole('button', { name: 'Move', exact: true }).click();
+	await page.getByRole('toolbar').getByRole('button', { name: 'Copy', exact: true }).click();
 	const moveDialog = page.getByRole('dialog');
 	await moveDialog.getByLabel('Name', { exact: true }).fill(movedName);
+	await moveDialog.getByRole('checkbox', { name: 'Move (delete the originals)' }).check();
 	await moveDialog.getByTestId('movecopy-root').click();
 	await moveDialog.getByRole('button', { name: new RegExp(`^Extra ${tag}`) }).click();
 	await moveDialog.getByRole('button', { name: 'Move', exact: true }).click();

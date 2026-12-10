@@ -17,6 +17,8 @@ export interface FinalizePlan {
 	files: ChestFile[];
 	expiresAt: number | null;
 	validityDays: number;
+	/** Owner-given label, already normalized (trimmed, length-capped). */
+	title?: string;
 	source?: ChestSource;
 }
 
@@ -39,6 +41,7 @@ export async function finalizeChest(
 			createdAt: plan.createdAt,
 			expiresAt: plan.expiresAt,
 			files: plan.files,
+			...(plan.title ? { title: plan.title } : {}),
 			...(plan.source ? { source: plan.source } : {}),
 		};
 		if (
@@ -136,6 +139,8 @@ export interface ShareSummary {
 	/** Top-level directory references (live folders, resolved on demand). */
 	dirCount: number;
 	totalSize: number;
+	/** Owner-given label; null when the share was created without one. */
+	title: string | null;
 }
 
 export const SHARES_PAGE_DEFAULT = 20;
@@ -182,6 +187,7 @@ export async function listShares(
 			fileCount,
 			dirCount,
 			totalSize: chest.files.reduce((sum, file) => sum + file.size, 0),
+			title: typeof chest.title === 'string' && chest.title !== '' ? chest.title : null,
 		});
 	}
 	return { shares, cursor: page.truncated ? page.cursor : null };
@@ -190,6 +196,37 @@ export async function listShares(
 function storageUnavailable(error: unknown): ApiError {
 	console.error('Storage read failed:', describeFailure(error));
 	return new ApiError(503, 'STORAGE_UNAVAILABLE', 'Storage is temporarily unavailable, try again', { 'Retry-After': '5' });
+}
+
+/** A share label is cosmetic metadata: trimmed, one line, capped. Empty means untitled. */
+export function normalizeTitle(value: unknown): string | undefined {
+	if (typeof value !== 'string') return undefined;
+	// eslint-disable-next-line no-control-regex
+	const title = value.trim().replace(/[\u0000-\u001f\u007f]+/g, '');
+	if (title === '') return undefined;
+	return title.slice(0, 120);
+}
+
+/**
+ * Renames a live share's label. Only the manifest copy changes: expiry, revocation
+ * and content are untouched, so a failure here can never break the share itself.
+ * Throws SessionError NOT_FOUND when there is no live share to rename.
+ */
+export async function updateShareTitle(bucket: R2Bucket, sessionId: string, title: string | undefined): Promise<void> {
+	const found = await getSessionRecord(bucket, sessionId);
+	if (!found || found.record.status !== 'COMPLETED' || found.record.retrievalCode === null) {
+		throw new SessionError('NOT_FOUND', 'No live share for this session');
+	}
+	const code = found.record.retrievalCode;
+	const object = await bucket.get(codeKey(code));
+	if (!object) throw new SessionError('NOT_FOUND', 'No live share for this session');
+	const manifest = (await object.json()) as ChestManifest;
+	if (manifest.sessionId !== sessionId) throw new SessionError('NOT_FOUND', 'No live share for this session');
+	const next: ChestManifest = { ...manifest };
+	if (title === undefined) delete next.title;
+	else next.title = title;
+	if (next.title === manifest.title && next.expiresAt === manifest.expiresAt) return;
+	await bucket.put(codeKey(code), JSON.stringify(next), { httpMetadata: { contentType: 'application/json' } });
 }
 
 /**

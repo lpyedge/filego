@@ -52,10 +52,13 @@ test('cross-provider copy r2 -> local, then move local -> local', async ({ page,
 	const onX = (await (await request.get(`/api/admin/files?storageId=${X_ID}&path=`, { headers })).json()) as any;
 	expect((onX.entries as any[]).map((e: any) => e.path)).toContain('seed-a.txt');
 
-	// Move it from the scratch provider into the review provider.
+	// Move it from the scratch provider into the review provider (move box ticked in the Copy dialog).
 	await gotoProvider(page, X_ID);
 	await page.locator('[data-entry-row="seed-a.txt"]').getByRole('checkbox').check();
-	await toolbar.getByRole('button', { name: 'Move', exact: true }).click();
+	await toolbar.getByRole('button', { name: 'Copy', exact: true }).click();
+	const copyMoveDialog = page.getByRole('dialog', { name: 'Copy' });
+	await expect(copyMoveDialog).toBeVisible();
+	await copyMoveDialog.getByRole('checkbox', { name: 'Move (delete the originals)' }).check();
 	const moveDialog = page.getByRole('dialog', { name: 'Move' });
 	await expect(moveDialog).toBeVisible();
 	await moveDialog.getByRole('button', { name: 'Home', exact: true }).click();

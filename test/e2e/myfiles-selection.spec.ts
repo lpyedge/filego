@@ -54,7 +54,7 @@ async function seedTree(request: APIRequestContext, clientIp: string, headers: R
 	return dir;
 }
 
-test('selection toolbar always offers share/move/copy/delete and shares into the composer', async ({ page, request }) => {
+test('selection toolbar always offers share/copy/download/delete and shares into the composer', async ({ page, request }) => {
 	const clientIp = randomClientIp();
 	const headers = await ownerHeaders(request, clientIp);
 	const tag = Date.now().toString(36);
@@ -76,14 +76,16 @@ test('selection toolbar always offers share/move/copy/delete and shares into the
 	const listY = (await list.boundingBox())?.y ?? 0;
 	expect(selectAllY).toBeLessThan(listY);
 
-	// Mixed selection (dir + file): all four actions present
+	// Mixed selection (dir + file): the four multi-capable actions, and no single-only ones
 	await page.locator(`[data-entry-row="${dir}"]`).getByRole('checkbox').check();
 	await page.locator('[data-entry-row="c.txt"]').getByRole('checkbox').check();
 	const toolbar = page.getByRole('toolbar');
 	await expect(toolbar.getByRole('button', { name: 'Share', exact: true })).toBeVisible();
-	await expect(toolbar.getByRole('button', { name: 'Move', exact: true })).toBeVisible();
 	await expect(toolbar.getByRole('button', { name: 'Copy', exact: true })).toBeVisible();
+	await expect(toolbar.getByRole('button', { name: 'Download', exact: true })).toBeVisible();
 	await expect(toolbar.getByRole('button', { name: 'Delete', exact: true })).toBeVisible();
+	await expect(toolbar.getByRole('button', { name: 'Move', exact: true })).toHaveCount(0);
+	await expect(toolbar.getByRole('button', { name: 'Preview', exact: true })).toHaveCount(0);
 
 	// Share hands the selection to the composer instead of minting a code
 	await toolbar.getByRole('button', { name: 'Share', exact: true }).click();
@@ -100,8 +102,9 @@ test('selection toolbar always offers share/move/copy/delete and shares into the
 	const collapse = page.getByRole('button', { name: 'Collapse share window' });
 	if (await collapse.isVisible()) await collapse.click();
 
-	// Single directory menu carries share/move/copy/delete
-	await page.getByRole('button', { name: 'Clear selection', exact: true }).click();
+	// Single directory menu carries open/download/share/copy/rename/delete (move lives in the copy dialog)
+	await page.locator(`[data-entry-row="${dir}"]`).getByRole('checkbox').uncheck();
+	await page.locator('[data-entry-row="c.txt"]').getByRole('checkbox').uncheck();
 	await page
 		.locator(`[data-entry-row="${dir}"]`)
 		.getByRole('button', { name: `${dir} · More actions` })
@@ -109,16 +112,21 @@ test('selection toolbar always offers share/move/copy/delete and shares into the
 	const menu = page.getByRole('menu');
 	await expect(menu).toBeVisible();
 	await menu.screenshot({ path: '.temp/e2e-dirmenu.png' });
-	for (const name of ['Open', 'Download', 'Share', 'Move', 'Copy', 'Delete']) {
+	for (const name of ['Open', 'Download', 'Share', 'Copy', 'Rename', 'Delete']) {
 		await expect(menu.getByRole('menuitem', { name })).toBeVisible();
 	}
+	await expect(menu.getByRole('menuitem', { name: 'Move' })).toHaveCount(0);
 	await page.keyboard.press('Escape');
 	await expect(page.getByRole('menu')).toHaveCount(0);
 
-	// Multi move into a fresh folder (dir expands into its files)
+	// Multi move into a fresh folder (dir expands into its files): the Copy entry opens
+	// the combined dialog, and ticking its move box turns the run into a move
 	await page.locator(`[data-entry-row="${dir}"]`).getByRole('checkbox').check();
 	await page.locator('[data-entry-row="c.txt"]').getByRole('checkbox').check();
-	await toolbar.getByRole('button', { name: 'Move', exact: true }).click();
+	await toolbar.getByRole('button', { name: 'Copy', exact: true }).click();
+	const copyMoveSrcDialog = page.getByRole('dialog', { name: 'Copy 2 items' });
+	await expect(copyMoveSrcDialog).toBeVisible();
+	await copyMoveSrcDialog.getByRole('checkbox', { name: 'Move (delete the originals)' }).check();
 	const moveDialog = page.getByRole('dialog', { name: 'Move 2 items' });
 	await expect(moveDialog).toBeVisible();
 	await moveDialog.getByPlaceholder('New folder name').fill(`moved-${tag}`);

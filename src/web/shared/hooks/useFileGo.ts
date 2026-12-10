@@ -21,6 +21,7 @@ export function useFileGo() {
 		fileIds: string[];
 		validityDays: ValidityDays;
 		references: Array<{ storageId: string; path: string; name: string }>;
+		title?: string;
 	} | null>(null);
 	const [fileProgress, setFileProgress] = useState<FileUploadProgress[]>([]);
 	const [abortController, setAbortController] = useState<AbortController | null>(null);
@@ -33,7 +34,7 @@ export function useFileGo() {
 			setError(null);
 
 			try {
-				const { files, chestToken, expiryDate } = await api.retrieveChest(retrievalCode, signal);
+				const { files, chestToken, expiryDate, title } = await api.retrieveChest(retrievalCode, signal);
 
 				// Only the list is fetched here. Text content is read afterwards, a few items at a time (see lib/text-loader):
 				// each item needs its own authorization, and a share can hold many of them
@@ -41,6 +42,7 @@ export function useFileGo() {
 					files,
 					expiryDate,
 					chestToken,
+					title: title ?? null,
 				};
 			} catch (err) {
 				// A retrieval replaced by another code is not an error for the user
@@ -79,6 +81,7 @@ export function useFileGo() {
 			fileIds: string[];
 			validityDays: ValidityDays;
 			references: Array<{ storageId: string; path: string; name: string }>;
+			title?: string;
 		}) => {
 			setIsFinalizing(true);
 			try {
@@ -88,6 +91,7 @@ export function useFileGo() {
 					pending.fileIds,
 					pending.validityDays,
 					pending.references,
+					pending.title,
 				);
 				pendingCompletion.current = null;
 				return result;
@@ -106,6 +110,7 @@ export function useFileGo() {
 			textItems: TextItem[],
 			validityDays: ValidityDays = 7,
 			references: Array<{ storageId: string; path: string; name: string }> = [],
+			title?: string,
 		) => {
 			// Create new abort controller for this upload session
 			const controller = new AbortController();
@@ -140,7 +145,7 @@ export function useFileGo() {
 				setUploadProgress({ percentage: 100, loaded: finalProgress.total, total: finalProgress.total });
 
 				const fileIds = uploadedFiles.map((f) => f.fileId);
-				pendingCompletion.current = { sessionId, uploadToken, fileIds, validityDays, references };
+				pendingCompletion.current = { sessionId, uploadToken, fileIds, validityDays, references, ...(title ? { title } : {}) };
 				const result = await finishCompletion(pendingCompletion.current);
 
 				setUploadStatus('success');
@@ -168,7 +173,14 @@ export function useFileGo() {
 	);
 
 	const retryUpload = useCallback(
-		async (sessionId: string, uploadToken: string, files: File[], textItems: TextItem[], validityDays: ValidityDays = 7) => {
+		async (
+			sessionId: string,
+			uploadToken: string,
+			files: File[],
+			textItems: TextItem[],
+			validityDays: ValidityDays = 7,
+			title?: string,
+		) => {
 			// Reset state completely before retry
 			if (abortController) {
 				abortController.abort();
@@ -182,6 +194,7 @@ export function useFileGo() {
 				setUploadStatus('uploading');
 				setIsUploading(true);
 				try {
+					if (title !== undefined) waiting.title = title;
 					const result = await finishCompletion(waiting);
 					setUploadStatus('success');
 					return { ...result, uploadedFiles: waiting.fileIds.map((fileId) => ({ fileId, filename: '', isText: false })) };
@@ -199,7 +212,7 @@ export function useFileGo() {
 			setUploadProgress({ percentage: 0, loaded: 0, total: 0 });
 			setFileProgress([]);
 
-			return uploadWithSession(sessionId, uploadToken, files, textItems, validityDays, waiting?.references ?? []);
+			return uploadWithSession(sessionId, uploadToken, files, textItems, validityDays, waiting?.references ?? [], title);
 		},
 		[uploadWithSession, finishCompletion, abortController],
 	);

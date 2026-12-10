@@ -361,6 +361,7 @@ export class FileGoAPI {
 		fileIds: string[],
 		validityDays: ValidityDays = 7,
 		references: Array<{ storageId: string; path: string; name: string }> = [],
+		title?: string,
 	): Promise<CompleteUploadResponse> {
 		const response = await fetch(`${this.baseUrl}/api/upload-sessions/${sessionId}/complete`, {
 			method: 'POST',
@@ -372,6 +373,7 @@ export class FileGoAPI {
 				fileIds,
 				validityDays,
 				...(references.length > 0 ? { referencePaths: references } : {}),
+				...(title && title.trim() !== '' ? { title: title.trim().slice(0, 120) } : {}),
 			}),
 		});
 
