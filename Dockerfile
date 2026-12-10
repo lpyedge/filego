@@ -16,16 +16,24 @@ RUN npm ci
 COPY . .
 RUN npm run build && npm run build:server
 
-FROM node:24-alpine AS runtime
+# Runtime: plain Alpine plus only the Node binary and its two shared libraries,
+# copied from the build stage. Deleting files from node:24-alpine in a child layer
+# would not shrink the image (the base blobs stay), so the base is not used here.
+# openssl generates the self-signed TLS pair on first start and must stay.
+FROM alpine:3.25 AS runtime
 WORKDIR /app
-RUN apk add --no-cache openssl
+RUN apk add --no-cache openssl \
+	&& addgroup -g 1000 node && adduser -D -u 1000 -G node -h /home/node -s /sbin/nologin node \
+	&& mkdir -p /data/filego /mnt && chown -R node:node /data
+COPY --from=build /usr/local/bin/node /usr/local/bin/node
+COPY --from=build /usr/lib/libstdc++.so.6* /usr/lib/
+COPY --from=build /usr/lib/libgcc_s.so.1* /usr/lib/
+COPY --from=build /app/dist ./dist
+COPY --from=build /app/dist-server ./dist-server
+USER node
 ENV NODE_ENV=production \
 	PORT=8080 \
 	FILEGO_DATA_DIR=/data/filego
-COPY --from=build /app/dist ./dist
-COPY --from=build /app/dist-server ./dist-server
-RUN mkdir -p /data/filego /mnt && chown -R node:node /data
-USER node
 EXPOSE 8080
 VOLUME ["/data/filego"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \

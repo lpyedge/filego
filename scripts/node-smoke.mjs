@@ -201,7 +201,13 @@ const removedOriginal = await ownerCall('POST', '/api/admin/files/delete', { sto
 check('managed file deleted', removedOriginal.status === 200, `status ${removedOriginal.status}`);
 if (refShare.ok && refBody.retrievalCode) {
 	const after = await retrieveReference();
-	check('deleted live path unavailable', after.status === 200 && after.body.files?.[0]?.alive === false);
+	// A chest whose every reference is dead answers like an expired one (404, so a
+	// dead share is indistinguishable from a removed one); mixed chests instead list
+	// the dead files with alive:false. Either shape means the deleted path is gone.
+	const unavailable =
+		after.status === 404 ||
+		(after.status === 200 && (after.body.files ?? []).length > 0 && (after.body.files ?? []).every((file) => file.alive === false));
+	check('deleted live path unavailable', unavailable, `status ${after.status}`);
 }
 
 if (failures > 0) {
