@@ -13,10 +13,16 @@ const webRoot = resolve(__dirname, 'src/web');
 const APP_VERSION = (JSON.parse(readFileSync(resolve(__dirname, 'package.json'), 'utf8')) as { version: string }).version;
 const APP_YEAR = String(new Date().getFullYear());
 
+// Single-source footer (src/web/shared/footer.html): the scriptless landing pages
+// get it injected at a <!--app-footer--> placeholder, while the React apps render
+// the same file via AppFooter (?raw import). No per-page footer copies.
+const FOOTER_HTML = readFileSync(resolve(webRoot, 'shared/footer.html'), 'utf8');
+const renderFooter = () => FOOTER_HTML.replaceAll('%APP_VERSION%', APP_VERSION).replaceAll('%APP_YEAR%', APP_YEAR);
+
 const appVersionHtml: Plugin = {
 	name: 'app-version',
 	transformIndexHtml(html) {
-		return html.replaceAll('%APP_VERSION%', APP_VERSION).replaceAll('%APP_YEAR%', APP_YEAR);
+		return html.replaceAll('<!--app-footer-->', () => renderFooter());
 	},
 };
 

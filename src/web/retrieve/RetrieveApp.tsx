@@ -63,7 +63,7 @@ export default function RetrieveApp() {
 	return (
 		<div className="min-h-screen bg-gray-50">
 			<AppHeader />
-			<main className="mx-auto max-w-6xl px-4 py-10">
+			<main className="mx-auto max-w-6xl px-4 pt-10 pb-24">
 				<div className="mb-6 text-center">
 					<h1 className="text-xl font-semibold text-gray-900">{t('retrieve.pageTitle')}</h1>
 					<p className="mt-1 text-sm text-gray-600">{t('retrieve.enterCode')}</p>
