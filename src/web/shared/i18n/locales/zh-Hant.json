@@ -442,6 +442,7 @@
 	"shares.empty": "目前沒有有效的分享。",
 	"shares.extend": "更新",
 	"shares.extendTo": "到期設為",
+	"shares.extendTitle": "延長有效期",
 	"shares.extended": "到期時間已更新。",
 	"shares.loadFailed": "無法載入分享記錄，請再試一次。",
 	"shares.loadMore": "載入更多",

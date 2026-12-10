@@ -442,6 +442,7 @@
 	"shares.empty": "有効な共有はありません。",
 	"shares.extend": "更新",
 	"shares.extendTo": "期限を設定",
+	"shares.extendTitle": "期限を延長",
 	"shares.extended": "有効期限を更新しました。",
 	"shares.loadFailed": "共有を読み込めませんでした。もう一度お試しください。",
 	"shares.loadMore": "さらに読み込む",

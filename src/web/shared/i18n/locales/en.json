@@ -442,6 +442,7 @@
 	"shares.empty": "No active shares.",
 	"shares.extend": "Update",
 	"shares.extendTo": "Set expiry to",
+	"shares.extendTitle": "Extend expiry",
 	"shares.extended": "Expiry updated.",
 	"shares.loadFailed": "Could not load your shares. Please try again.",
 	"shares.loadMore": "Load more",

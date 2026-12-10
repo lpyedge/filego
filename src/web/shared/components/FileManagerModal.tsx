@@ -1161,6 +1161,7 @@ export function FileManager({
 							label={`${t('myfiles.sort')}: ${sortKeyLabel}`}
 							onClick={openSortMenu}
 							disabled={busy || loading}
+							align="right"
 							className="[--iconbtn-size:1.9rem]"
 						>
 							<SortIcon width={18} height={18} />
@@ -1169,6 +1170,7 @@ export function FileManager({
 							label={t(sortDir === 'asc' ? 'myfiles.sortAsc' : 'myfiles.sortDesc')}
 							onClick={() => setSortDir((dir) => (dir === 'asc' ? 'desc' : 'asc'))}
 							disabled={busy || loading}
+							align="right"
 							className="[--iconbtn-size:1.9rem]"
 						>
 							{sortDir === 'asc' ? <ArrowUpIcon width={18} height={18} /> : <ArrowDownIcon width={18} height={18} />}

@@ -68,15 +68,18 @@ test('create, list, extend, revoke: the recipient is refused afterwards', async 
 	await expect(row).toBeVisible();
 	await expect(row).toContainText('Expires');
 
-	// Extend to permanent
-	await row.getByLabel('Set expiry to').selectOption('-1');
-	await row.getByRole('button', { name: 'Update', exact: true }).click();
+	// Extend to permanent through the extend dialog
+	await row.getByRole('button', { name: 'Extend expiry' }).click();
+	const dialog = page.getByRole('dialog', { name: 'Extend expiry' });
+	await dialog.getByLabel('Set expiry to').selectOption('-1');
+	await dialog.getByRole('button', { name: 'Update', exact: true }).click();
 	await expect(section.getByText('Expiry updated.')).toBeVisible();
 	await expect(row).toContainText('never');
 
 	// Shortening is an ordinary owner edit too: a permanent share gets a finite expiry again
-	await row.getByLabel('Set expiry to').selectOption('3');
-	await row.getByRole('button', { name: 'Update', exact: true }).click();
+	await row.getByRole('button', { name: 'Extend expiry' }).click();
+	await dialog.getByLabel('Set expiry to').selectOption('3');
+	await dialog.getByRole('button', { name: 'Update', exact: true }).click();
 	await expect(row).toContainText('Expires');
 	await expect(row).not.toContainText('never');
 

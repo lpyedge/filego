@@ -154,21 +154,22 @@ test('share expiry can be extended and shortened from Share records, then revoke
 	const row = await findShareRow(page, retrievalCode);
 	await expect(row).toBeVisible();
 	const before = await row.textContent();
-	await row.getByLabel('Set expiry to').selectOption('30');
-	await row.getByRole('button', { name: 'Update', exact: true }).click();
-	await expect(page.getByText('Expiry updated.')).toBeVisible();
+	const extendDialog = async (choice: string) => {
+		await row.getByRole('button', { name: 'Extend expiry' }).click();
+		const dialog = page.getByRole('dialog', { name: 'Extend expiry' });
+		await dialog.getByLabel('Set expiry to').selectOption(choice);
+		await dialog.getByRole('button', { name: 'Update', exact: true }).click();
+		await expect(page.getByText('Expiry updated.')).toBeVisible();
+	};
+	await extendDialog('30');
 	const after = await row.textContent();
 	expect(after).not.toBe(before);
 	// And back down again: shortening works the same way.
-	await row.getByLabel('Set expiry to').selectOption('1');
-	await row.getByRole('button', { name: 'Update', exact: true }).click();
-	await expect(page.getByText('Expiry updated.')).toBeVisible();
+	await extendDialog('1');
 	const shorter = await row.textContent();
 	expect(shorter).not.toBe(after);
 	// A permanent share can be shortened too.
-	await row.getByLabel('Set expiry to').selectOption('-1');
-	await row.getByRole('button', { name: 'Update', exact: true }).click();
-	await expect(page.getByText('Expiry updated.')).toBeVisible();
+	await extendDialog('-1');
 	// Cleanup: revoke the extended share (the suite leaves one other live share).
 	await row.getByRole('button', { name: 'Revoke', exact: true }).click();
 	await page.getByRole('dialog').getByRole('button', { name: 'Revoke', exact: true }).click();
