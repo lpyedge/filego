@@ -128,13 +128,25 @@ export async function abortActiveMultipart(
 				await (async () => {
 					const driver = await directTarget(env, target, true);
 					await driver.multipart?.abort(entry.directPath!, entry.uploadId);
-				})().catch(() => undefined);
+				})().catch((error) => {
+					// Still best-effort: the upload is abandoned either way, but the failure stays visible in logs
+					console.error(
+						`Multipart abort for session ${sessionId} (file ${entry.fileId}) did not complete:`,
+						error instanceof Error ? error.message : error,
+					);
+				});
 			continue; // Never abort a target upload against the staging bucket.
 		}
 		await bucket
 			.resumeMultipartUpload(fileKey(sessionId, entry.fileId), entry.uploadId)
 			.abort()
-			.catch(() => undefined);
+			.catch((error) => {
+				// Still best-effort: the upload is abandoned either way, but the failure stays visible in logs
+				console.error(
+					`Multipart abort for session ${sessionId} (file ${entry.fileId}) did not complete:`,
+					error instanceof Error ? error.message : error,
+				);
+			});
 	}
 }
 

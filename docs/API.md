@@ -150,20 +150,20 @@ All managed-file endpoints are Owner-only. Reads need the Owner cookie; writes a
 | 24r | GET | `/api/admin/storages/local-tree?path=` | Owner cookie | Implemented | Lists subdirectories of one absolute server path (filesystem roots when omitted) for the provider form's clickable directory tree. Only the Node runtime provides it; elsewhere it answers `501`, and the control-plane state directory is never listable. |
 | 24s | POST | `/api/admin/storages/local-tree` | Owner cookie + CSRF | Implemented | Creates one subdirectory (`{parent, name}`) for the picker so an empty folder can be bound directly. Same jail and runtime limits as listing. |
 | 24j | GET | `/api/admin/rclone` | Owner cookie | Implemented | Node extension status; no release network check. Workers refuse. |
-| 24k | POST | `/api/admin/rclone/install` | Owner cookie + CSRF + recent reauth | Implemented | Install pinned v1.72.1; verify checksum and binary. |
-| 24l | POST | `/api/admin/rclone/update` | Owner cookie + CSRF + recent reauth | Implemented | Install the pinned version if newer than the installed version. |
-| 24m | POST | `/api/admin/rclone/check-update` | Owner cookie + CSRF + recent reauth | Implemented | Explicit release check; recent reauth. |
-| 24n | POST | `/api/admin/rclone/enable` | Owner cookie + CSRF + recent reauth | Implemented | Enable installed Rclone (v1.60.0 or later, with required RC methods); deployment opt-in required. |
-| 24o | POST | `/api/admin/rclone/disable` | Owner cookie + CSRF + recent reauth | Implemented | Stop extension without deleting remote files. |
+| 24k | POST | `/api/admin/rclone/install` | Owner cookie + CSRF | Implemented | Install pinned v1.72.1; verify checksum and binary. |
+| 24l | POST | `/api/admin/rclone/update` | Owner cookie + CSRF | Implemented | Install the pinned version if newer than the installed version. |
+| 24m | POST | `/api/admin/rclone/check-update` | Owner cookie + CSRF | Implemented | Explicit release check; recent reauth. |
+| 24n | POST | `/api/admin/rclone/enable` | Owner cookie + CSRF | Implemented | Enable installed Rclone (v1.60.0 or later, with required RC methods); deployment opt-in required. |
+| 24o | POST | `/api/admin/rclone/disable` | Owner cookie + CSRF | Implemented | Stop extension without deleting remote files. |
 | 24t | GET | `/api/admin/rclone/providers` | Owner cookie | Implemented | Approved installed remote backend names. |
-| 24u | POST | `/api/admin/rclone/sessions` | Owner cookie + CSRF + recent reauth | Implemented | Create configuration draft. |
+| 24u | POST | `/api/admin/rclone/sessions` | Owner cookie + CSRF | Implemented | Create configuration draft. |
 | 24v | GET | `/api/admin/rclone/sessions/{uuid}` | Owner cookie | Implemented | Get current in-memory step. |
-| 24w | POST | `/api/admin/rclone/sessions/{uuid}/answer` | Owner cookie + CSRF + recent reauth | Implemented | Submit expected step, revision, requestId, value or useDefault. |
-| 24x | POST | `/api/admin/rclone/sessions/{uuid}/verify` | Owner cookie + CSRF + recent reauth | Implemented | Verify root. |
-| 24y | POST | `/api/admin/rclone/sessions/{uuid}/commit` | Owner cookie + CSRF + recent reauth | Implemented | Activate a writable RC mount. |
-| 24z | POST | `/api/admin/rclone/sessions/{uuid}/cancel` | Owner cookie + CSRF + recent reauth | Implemented | Cancel known draft, unknown outcome requires reconciliation. |
-| 24aa | POST | `/api/admin/rclone/config/export` | Owner cookie + CSRF + recent reauth | Implemented | Export rclone auth as universal `rclone.conf` text (`{filename, content, remotes}`). Body `{storageId?}` exports one provider, otherwise all. Secrets are obscured but directly reusable by any rclone client; keep the file private. |
-| 24ab | POST | `/api/admin/rclone/config/import` | Owner cookie + CSRF + recent reauth | Implemented | Import pasted `rclone.conf` text (`{content, displayName?, root?, readOnly?, storageId?}`). Without `storageId` creates one provider per `[section]`; with `storageId` replaces that provider's auth in place. Verifies the root before committing. |
+| 24w | POST | `/api/admin/rclone/sessions/{uuid}/answer` | Owner cookie + CSRF | Implemented | Submit expected step, revision, requestId, value or useDefault. |
+| 24x | POST | `/api/admin/rclone/sessions/{uuid}/verify` | Owner cookie + CSRF | Implemented | Verify root. |
+| 24y | POST | `/api/admin/rclone/sessions/{uuid}/commit` | Owner cookie + CSRF | Implemented | Activate a writable RC mount. |
+| 24z | POST | `/api/admin/rclone/sessions/{uuid}/cancel` | Owner cookie + CSRF | Implemented | Cancel known draft, unknown outcome requires reconciliation. |
+| 24aa | POST | `/api/admin/rclone/config/export` | Owner cookie + CSRF | Implemented | Export rclone auth as universal `rclone.conf` text (`{filename, content, remotes}`). Body `{storageId?}` exports one provider, otherwise all. Secrets are obscured but directly reusable by any rclone client; keep the file private. |
+| 24ab | POST | `/api/admin/rclone/config/import` | Owner cookie + CSRF | Implemented | Import pasted `rclone.conf` text (`{content, displayName?, root?, readOnly?, storageId?}`). Without `storageId` creates one provider per `[section]`; with `storageId` replaces that provider's auth in place. Verifies the root before committing. |
 | 26 | GET | `/api/admin/files?storageId=&path=&cursor=&limit=` | Owner cookie | Implemented | Lists one directory. One bounded page: `{storageId, path, entries:[{path,name,kind,size?,modifiedAt?,mimeType?,version?}], cursor}`. Directories come from the `/` delimiter and empty-directory markers. Follow `cursor` until it is `null`. |
 | 25a | GET | `/api/admin/files/stat?storageId=&path=` | Owner cookie | Implemented | Exact path lookup, returns `{entry}` or `null` for transfer preflight. |
 | 27 | GET | `/api/admin/files/content?storageId=&path=&disposition=` | Owner cookie | Implemented | Streams one file; `HEAD` returns the same headers with no body. One `Range` is honoured with a real `206` and `Content-Range`; an unsatisfiable range is `416` with `Content-Range: bytes */size`; a multi-range or unknown header is ignored and the full body is served with `200` (never a fake `206`). `If-Range` serves the range only for that exact version. `disposition=inline` is honoured only for the preview allowlist (PNG/JPEG/GIF/WebP/AVIF, audio, video, PDF, plain text) and carries `Content-Security-Policy: sandbox`; SVG, HTML and everything else download as an attachment. |

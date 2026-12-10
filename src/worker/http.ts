@@ -9,8 +9,19 @@ export function json(data: unknown, status = 200, extraHeaders: Record<string, s
 	});
 }
 
+// One-way hash for logs: shows which session id was involved without storing the id itself
+function hashSessionId(sessionId: string): string {
+	let hash = 0x811c9dc5;
+	for (let i = 0; i < sessionId.length; i++) {
+		hash ^= sessionId.charCodeAt(i);
+		hash = Math.imul(hash, 0x01000193);
+	}
+	return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
 // Maps session state errors to stable API codes; internal details are never returned
-export function sessionErrorToApi(error: SessionError): ApiError {
+// `context.sessionId` is optional (existing callers omit it): when present only its hash is logged
+export function sessionErrorToApi(error: SessionError, context?: { sessionId?: string }): ApiError {
 	switch (error.code) {
 		case 'NOT_FOUND':
 		case 'NOT_OPEN':
@@ -20,7 +31,7 @@ export function sessionErrorToApi(error: SessionError): ApiError {
 		case 'QUOTA_BYTES':
 			return new ApiError(413, 'SESSION_QUOTA_EXCEEDED', 'This upload session has reached its size limit');
 		case 'CORRUPT_RECORD':
-			console.error('Corrupt session record');
+			console.error(`Corrupt session record (session ${context?.sessionId ? hashSessionId(context.sessionId) : 'unknown'})`);
 			return new ApiError(500, 'INTERNAL_ERROR', 'Internal Server Error');
 		default:
 			return new ApiError(409, 'CONFLICT', 'Session state changed, try again');

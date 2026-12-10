@@ -168,4 +168,25 @@ describe('operation records (server-kept)', () => {
 		expect(stored.at(-1) && summarizeRecord(stored.at(-1)!).status).toBe('done');
 		expect(stored.at(-1)?.active).toBe(false);
 	});
+
+	it('stops driving and refreshes when another tab wins the record (409 TRANSFER_CONFLICT)', async () => {
+		const calls = fakeServer({
+			'GET /api/admin/transfers': () => ({
+				records: [record('r1', [file('a.txt', 'pending'), file('b.txt', 'pending')])],
+				runner: 'browser',
+			}),
+			'GET *': () => ({ entries: [], cursor: null }),
+			'POST /api/admin/files/copy': () => ({ operationId: 'op', state: 'done', copiedBytes: 4, size: 4, error: null }),
+			'PUT *': () => new Response(JSON.stringify({ code: 'TRANSFER_CONFLICT', error: 'changed elsewhere' }), { status: 409 }),
+		});
+		await refreshRecords();
+		await runOperation('csrf', 'r1');
+		const settled = getRecordsSnapshot().find((candidate) => candidate.id === 'r1');
+		// The loser stops instead of fighting: nothing is silently marked done, unfinished files stay retryable
+		expect(settled?.files.every((item) => item.status !== 'done')).toBe(true);
+		expect(settled?.files.some((item) => item.status === 'skipped')).toBe(true);
+		// The abort triggered a refresh, so the winner's record replaces the stale local copy
+		expect(calls.filter((call) => call.method === 'GET' && call.url === '/api/admin/transfers').length).toBeGreaterThan(1);
+		expect(isDrivingTransfer()).toBe(false);
+	});
 });

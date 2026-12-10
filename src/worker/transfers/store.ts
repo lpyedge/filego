@@ -19,6 +19,9 @@ export const DRIVER_LEASE_MS = 45_000;
 export interface StoredTransfer extends OperationRecord {
 	// Browser-driven mode only: which tab holds the record, and when it last wrote
 	driver?: { id: string; at: number };
+	// The stored JSON no longer parsed: listTransfers surfaces this placeholder (files empty)
+	// instead of silently dropping the record, so corruption is visible and can be cleaned up
+	corrupt?: boolean;
 }
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -75,6 +78,8 @@ function parseFile(raw: unknown, withState: boolean): OperationFileRecord {
 		if (copied !== undefined) parsed.copiedBytes = copied;
 		const error = optionalText(file.error, 'error', 64);
 		if (error !== undefined) parsed.error = error;
+		const detail = optionalText(file.detail, 'detail', 200);
+		if (detail !== undefined) parsed.detail = detail;
 		if (file.resume !== undefined) {
 			const resume = file.resume as { operationId?: unknown; cursor?: unknown } | null;
 			if (typeof resume !== 'object' || resume === null) throw bad('resume');
@@ -124,22 +129,86 @@ export function parseDrivenTransfer(body: unknown): OperationRecord {
 	};
 }
 
-async function readStored(bucket: R2Bucket, id: string): Promise<StoredTransfer | null> {
+async function readStoredWithEtag(bucket: R2Bucket, id: string): Promise<{ record: StoredTransfer | null; etag: string | null }> {
 	const object = await bucket.get(key(id));
-	if (!object) return null;
+	if (!object) return { record: null, etag: null };
+	const etag = object.etag ?? null;
 	try {
-		return JSON.parse(await object.text()) as StoredTransfer;
+		return { record: JSON.parse(await object.text()) as StoredTransfer, etag };
 	} catch {
-		return null;
+		// Never a silent null: a record that no longer parses stays visible as an empty,
+		// inactive placeholder (marked corrupt) instead of vanishing from history.
+		console.error(`Corrupt transfer record ${id}: stored JSON does not parse`);
+		return { record: corruptPlaceholder(id), etag };
 	}
+}
+
+/** What a stored record looks like once its JSON no longer parses: visible, inert, never run. */
+function corruptPlaceholder(id: string): StoredTransfer {
+	return {
+		id,
+		kind: 'copy',
+		createdAt: Date.now(),
+		sourceStorageId: '',
+		destStorageId: '',
+		destDir: '',
+		name: null,
+		overwrite: false,
+		active: false,
+		files: [],
+		corrupt: true,
+	};
+}
+
+async function readStored(bucket: R2Bucket, id: string): Promise<StoredTransfer | null> {
+	const { record } = await readStoredWithEtag(bucket, id);
+	return record;
 }
 
 export async function getTransfer(bucket: R2Bucket, id: string): Promise<StoredTransfer | null> {
 	return readStored(bucket, id);
 }
 
-export async function putTransfer(bucket: R2Bucket, record: StoredTransfer): Promise<void> {
-	await bucket.put(key(record.id), JSON.stringify(record), { httpMetadata: { contentType: 'application/json' } });
+/** The stored record plus the etag a compare-and-swap write must present back. */
+export async function getTransferWithEtag(bucket: R2Bucket, id: string): Promise<{ record: StoredTransfer | null; etag: string | null }> {
+	return readStoredWithEtag(bucket, id);
+}
+
+export interface PutTransferOptions {
+	// Compare-and-swap: only write when the stored object still has this etag (the one returned by
+	// getTransferWithEtag). A mismatch throws 409 TRANSFER_CONFLICT instead of overwriting.
+	// Omit for an unconditional write (create, settle, server runner). `null` means "must not exist".
+	expectedEtag?: string | null;
+}
+
+const transferConflict = () => new ApiError(409, 'TRANSFER_CONFLICT', 'Transfer changed, fetch the latest record and retry');
+
+export async function putTransfer(bucket: R2Bucket, record: StoredTransfer, options?: PutTransferOptions): Promise<void> {
+	const body = JSON.stringify(record);
+	const expected = options?.expectedEtag;
+	if (expected === undefined) {
+		await bucket.put(key(record.id), body, { httpMetadata: { contentType: 'application/json' } });
+		return;
+	}
+	// Read-check first so a stale writer fails even where the runtime ignores conditional writes;
+	// the conditional write below still closes the read/write race where it is honored.
+	const current = await bucket.get(key(record.id));
+	if (!current) {
+		if (expected !== null) throw transferConflict();
+	} else if (current.etag != null && current.etag !== expected) {
+		throw transferConflict();
+	}
+	const stored =
+		expected === null
+			? await bucket.put(key(record.id), body, {
+					httpMetadata: { contentType: 'application/json' },
+					onlyIf: new Headers({ 'If-None-Match': '*' }),
+				})
+			: await bucket.put(key(record.id), body, {
+					httpMetadata: { contentType: 'application/json' },
+					onlyIf: { etagMatches: expected },
+				});
+	if (stored === null) throw transferConflict();
 }
 
 export async function deleteTransfer(bucket: R2Bucket, id: string): Promise<void> {
@@ -152,6 +221,7 @@ export async function listTransfers(bucket: R2Bucket): Promise<StoredTransfer[]>
 	do {
 		const page = await bucket.list({ prefix: PREFIX, cursor, limit: 200 });
 		const stored = await Promise.all(page.objects.map((object) => readStored(bucket, object.key.slice(PREFIX.length, -'.json'.length))));
+		// Corrupt records arrive as placeholders (files empty, corrupt flag set): still listed, never dropped
 		for (const record of stored) if (record) found.push(record);
 		cursor = page.truncated ? page.cursor : undefined;
 	} while (cursor);

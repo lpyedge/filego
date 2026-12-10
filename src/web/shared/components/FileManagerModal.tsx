@@ -27,7 +27,7 @@ import {
 import { filesApi, FilesRequestError, type FileEntry, type StorageInfo } from '@/lib/files-api';
 import { appendRecord, getRunnerMode, runOperation, summarizeRecord } from '@/lib/operation-records';
 import { useOperationRecords } from '../hooks/useOperationRecords';
-import { rootItems } from '@/lib/batch-transfer';
+import { rootItems } from '../../../shared/transfer-engine';
 import { FileRow, type FileRowApi } from './file-manager/FileRow';
 import { useDirectoryListing, type ExpandedDir } from './file-manager/useDirectoryListing';
 import { useOsFileDrop } from './file-manager/useOsFileDrop';

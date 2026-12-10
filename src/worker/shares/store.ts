@@ -69,7 +69,9 @@ export async function finalizeChest(
 			return done.retrievalCode;
 		}
 		await closeSession(bucket, sessionId, plan.createdAt);
-		await removeUnreferencedObjects(bucket, sessionId, done.fileIds ?? [], content).catch(() => undefined);
+		await removeUnreferencedObjects(bucket, sessionId, done.fileIds ?? [], content).catch((error) =>
+			console.error('Share finalize failed to remove unreferenced objects:', sessionId, error),
+		);
 		return code;
 	}
 	return null;
@@ -249,7 +251,8 @@ async function syncShareCopies(bucket: R2Bucket, sessionId: string, code: string
  * written first (it is not due yet, so it harms nothing), then the session expiry is changed by compare-and-swap,
  * then the manifest copy, then the old index entry goes. A failure after the swap leaves manifest or indexes behind
  * the session; the chest is refused until they agree again, and calling this again (or the cleanup job, once the old
- * entry is due) brings them in line. A revoked or removed share is never touched, and an expiry is never shortened.
+ * entry is due) brings them in line. A revoked or removed share is never touched. Rescheduling to an earlier
+ * expiry that is still in the future is an ordinary owner edit; only an already-expired share is refused.
  * Returns the new expiry (null = permanent).
  */
 export async function extendShare(bucket: R2Bucket, sessionId: string, validityDays: number, now: number): Promise<number | null> {

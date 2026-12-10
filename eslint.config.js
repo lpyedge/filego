@@ -61,6 +61,7 @@ export default [
 			'coverage/',
 			'.wrangler/',
 			'scripts/',
+			'data/', // Local/demo runtime data, never source
 			'worker-configuration.d.ts', // Generated file
 			'eslint.config.js', // Config file itself
 			'*.config.js',

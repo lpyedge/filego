@@ -17,6 +17,12 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      publish_latest:
+        description: 'Move the latest release pointer (TapDeploy + Docker :latest follow it)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -63,17 +69,29 @@ jobs:
           fi
           NOTES="Commit ${SHA}
           SHA-256 of the ZIP: $(sha256sum "$ZIP" | cut -d' ' -f1)"
-          # A re-run of the same job replaces the asset instead of failing on the existing release
           if gh release view "$TAG" >/dev/null 2>&1; then
+            if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+              echo "Release $TAG already exists; refusing to replace a manual tag (move or delete it explicitly if a rebuild is intended)." >&2
+              exit 1
+            fi
+            # A re-run of the same auto-build job replaces the asset instead of failing on the existing release
             gh release upload "$TAG" "$ZIP" --clobber
           else
-            gh release create "$TAG" "$ZIP" --target "$SHA" --latest --generate-notes --title "$TAG" --notes "$NOTES"
+            LATEST_ARGS="--generate-notes"
+            if [ "${{ github.event_name }}" = "workflow_run" ] || [ "${{ github.event_name }}" = "push" ]; then
+              LATEST_ARGS="$LATEST_ARGS --latest"
+            elif [ "${{ inputs.publish_latest }}" = "true" ]; then
+              LATEST_ARGS="$LATEST_ARGS --latest"
+            fi
+            # shellcheck disable=SC2086
+            gh release create "$TAG" "$ZIP" --target "$SHA" $LATEST_ARGS --title "$TAG" --notes "$NOTES"
           fi
           echo "Published $TAG" >> "$GITHUB_STEP_SUMMARY"
 
   # The Docker/self-hosted runtime: the image `docker run ghcr.io/<owner>/filego` and docker-compose.example.yml pull
   image:
     name: Publish the Docker image
+    needs: [release]
     runs-on: ubuntu-latest
     if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     steps:
@@ -101,14 +119,26 @@ jobs:
           fi
           echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.publish_latest }}" != "true" ]; then
+            echo "push_latest=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "push_latest=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - uses: docker/build-push-action@v6
         with:
           context: .
           push: true
           tags: |
-            ${{ steps.meta.outputs.image }}:latest
             ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.version }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Alias the latest tag
+        if: steps.meta.outputs.push_latest == 'true'
+        run: |
+          set -euo pipefail
+          docker pull "${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.version }}"
+          docker tag "${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.version }}" "${{ steps.meta.outputs.image }}:latest"
+          docker push "${{ steps.meta.outputs.image }}:latest"

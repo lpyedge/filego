@@ -150,20 +150,20 @@ FileGo 的瀏覽器介面與 Worker 共用同一個來源。所有 API 路由都
 | 24r | GET | `/api/admin/storages/local-tree?path=` | Owner Cookie | Implemented | 列出伺服器絕對路徑下的子目錄；僅 Node 支援，未指定時顯示根目錄，控制目錄不可列出。 |
 | 24s | POST | `/api/admin/storages/local-tree` | Owner Cookie + CSRF | Implemented | `{parent,name}` 在允許的伺服器路徑建立子目錄；僅 Node 支援。 |
 | 24j | GET | `/api/admin/rclone` | Owner cookie | Implemented | Node 擴充狀態，不連線檢查發佈版本；Workers 不支援。 |
-| 24k | POST | `/api/admin/rclone/install` | Owner cookie + CSRF + recent reauth | Implemented | 安裝固定 v1.72.1，驗證校驗和及執行檔。 |
-| 24l | POST | `/api/admin/rclone/update` | Owner cookie + CSRF + recent reauth | Implemented | 僅在指定版本較新時安裝。 |
-| 24m | POST | `/api/admin/rclone/check-update` | Owner cookie + CSRF + recent reauth | Implemented | 手動查詢發佈版本，需要近期重新驗證。 |
-| 24n | POST | `/api/admin/rclone/enable` | Owner cookie + CSRF + recent reauth | Implemented | 啟用已安裝的 Rclone，需部署端選用且符合 RC 能力檢查。 |
-| 24o | POST | `/api/admin/rclone/disable` | Owner cookie + CSRF + recent reauth | Implemented | 停止擴充，不刪除遠端檔案。 |
+| 24k | POST | `/api/admin/rclone/install` | Owner cookie + CSRF | Implemented | 安裝固定 v1.72.1，驗證校驗和及執行檔。 |
+| 24l | POST | `/api/admin/rclone/update` | Owner cookie + CSRF | Implemented | 僅在指定版本較新時安裝。 |
+| 24m | POST | `/api/admin/rclone/check-update` | Owner cookie + CSRF | Implemented | 手動查詢發佈版本，需要近期重新驗證。 |
+| 24n | POST | `/api/admin/rclone/enable` | Owner cookie + CSRF | Implemented | 啟用已安裝的 Rclone，需部署端選用且符合 RC 能力檢查。 |
+| 24o | POST | `/api/admin/rclone/disable` | Owner cookie + CSRF | Implemented | 停止擴充，不刪除遠端檔案。 |
 | 24t | GET | `/api/admin/rclone/providers` | Owner cookie | Implemented | 已安裝且允許的遠端後端。 |
-| 24u | POST | `/api/admin/rclone/sessions` | Owner cookie + CSRF + recent reauth | Implemented | 建立設定草稿。 |
+| 24u | POST | `/api/admin/rclone/sessions` | Owner cookie + CSRF | Implemented | 建立設定草稿。 |
 | 24v | GET | `/api/admin/rclone/sessions/{uuid}` | Owner cookie | Implemented | 取得目前記憶體中的設定步驟。 |
-| 24w | POST | `/api/admin/rclone/sessions/{uuid}/answer` | Owner cookie + CSRF + recent reauth | Implemented | 提交預期步驟、revision、requestId、value 或 useDefault。 |
-| 24x | POST | `/api/admin/rclone/sessions/{uuid}/verify` | Owner cookie + CSRF + recent reauth | Implemented | 驗證根路徑。 |
-| 24y | POST | `/api/admin/rclone/sessions/{uuid}/commit` | Owner cookie + CSRF + recent reauth | Implemented | 啟用可寫 RC 掛載。 |
-| 24z | POST | `/api/admin/rclone/sessions/{uuid}/cancel` | Owner cookie + CSRF + recent reauth | Implemented | 取消已知草稿；結果不明時須核對設定。 |
-| 24aa | POST | `/api/admin/rclone/config/export` | Owner cookie + CSRF + recent reauth | Implemented | 以通用 `rclone.conf` 文字匯出認證（`{filename, content, remotes}`）。body `{storageId?}` 只匯出一個，否則全部。含已混淆密鑰，可直接給其它 rclone 用；請妥善保管。 |
-| 24ab | POST | `/api/admin/rclone/config/import` | Owner cookie + CSRF + recent reauth | Implemented | 匯入貼上的 `rclone.conf`（`{content, displayName?, root?, readOnly?, storageId?}`）。無 `storageId` 時按 `[section]` 一一建新；有則原地替換該提供者認證，驗證根目錄後提交。 |
+| 24w | POST | `/api/admin/rclone/sessions/{uuid}/answer` | Owner cookie + CSRF | Implemented | 提交預期步驟、revision、requestId、value 或 useDefault。 |
+| 24x | POST | `/api/admin/rclone/sessions/{uuid}/verify` | Owner cookie + CSRF | Implemented | 驗證根路徑。 |
+| 24y | POST | `/api/admin/rclone/sessions/{uuid}/commit` | Owner cookie + CSRF | Implemented | 啟用可寫 RC 掛載。 |
+| 24z | POST | `/api/admin/rclone/sessions/{uuid}/cancel` | Owner cookie + CSRF | Implemented | 取消已知草稿；結果不明時須核對設定。 |
+| 24aa | POST | `/api/admin/rclone/config/export` | Owner cookie + CSRF | Implemented | 以通用 `rclone.conf` 文字匯出認證（`{filename, content, remotes}`）。body `{storageId?}` 只匯出一個，否則全部。含已混淆密鑰，可直接給其它 rclone 用；請妥善保管。 |
+| 24ab | POST | `/api/admin/rclone/config/import` | Owner cookie + CSRF | Implemented | 匯入貼上的 `rclone.conf`（`{content, displayName?, root?, readOnly?, storageId?}`）。無 `storageId` 時按 `[section]` 一一建新；有則原地替換該提供者認證，驗證根目錄後提交。 |
 | 26 | GET | `/api/admin/files?storageId=&path=&cursor=&limit=` | Owner Cookie | Implemented | 列出一個目錄的一頁：`{storageId, path, entries:[{path,name,kind,size?,modifiedAt?,mimeType?,version?}], cursor}`。目錄來自 `/` 分隔與空目錄標記。持續跟隨 `cursor` 直到 `null`。 |
 | 25a | GET | `/api/admin/files/stat?storageId=&path=` | Owner cookie | Implemented | 回 `{entry}`；不存在時為 `null`，供傳輸前檢查。 |
 | 27 | GET | `/api/admin/files/content?storageId=&path=&disposition=` | Owner Cookie | Implemented | 串流一個檔案；`HEAD` 回傳相同標頭但沒有主體。單一 `Range` 會以真正的 `206` 與 `Content-Range` 回應；無法滿足的範圍是 `416` 並帶 `Content-Range: bytes */size`；多範圍或未知標頭會被忽略，以 `200` 提供完整內容（絕不假造 `206`）。`If-Range` 只在該確切版本提供範圍。`disposition=inline` 只對預覽允許清單生效（PNG／JPEG／GIF／WebP／AVIF、音訊、影片、PDF、純文字），並帶 `Content-Security-Policy: sandbox`；SVG、HTML 及其他一律以下載附件提供。 |

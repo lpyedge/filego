@@ -8,6 +8,7 @@ import {
 	DRIVER_LEASE_MS,
 	deleteTransfer,
 	getTransfer,
+	getTransferWithEtag,
 	listTransfers,
 	parseDrivenTransfer,
 	parseNewTransfer,
@@ -70,15 +71,28 @@ export async function handleDriveTransfer(request: Request, env: Env, id: string
 	}
 	const record = parseDrivenTransfer(body.record);
 	if (record.id !== requireTransferId(id)) throw new ApiError(400, 'INVALID_REQUEST', 'Transfer id mismatch');
-	const existing = await getTransfer(env.R2_STORAGE, record.id);
+	const { record: existing, etag } = await getTransferWithEtag(env.R2_STORAGE, record.id);
 	if (!existing) throw new ApiError(404, 'TRANSFER_NOT_FOUND', 'No such transfer');
 	const now = getCurrentTimestamp() * 1000;
-	// Two tabs must never drive one record at once
+	// Two tabs must never drive one record at once: the driver id is a fencing token, honored while its lease is fresh
 	if (existing.driver && existing.driver.id !== body.driverId && now - existing.driver.at < DRIVER_LEASE_MS) {
 		throw new ApiError(409, 'TRANSFER_BUSY', 'Another browser is running this transfer');
 	}
 	const stored: StoredTransfer = { ...record, ...(record.active ? { driver: { id: body.driverId, at: now } } : {}) };
-	await putTransfer(env.R2_STORAGE, stored);
+	// Compare-and-swap on the etag just read: a concurrent writer that landed in between loses here
+	// instead of this write silently overwriting it last-writer-wins.
+	try {
+		await putTransfer(env.R2_STORAGE, stored, { expectedEtag: etag ?? undefined });
+	} catch (error) {
+		if (error instanceof ApiError && error.status === 409) {
+			const fresh = await getTransfer(env.R2_STORAGE, record.id);
+			if (fresh?.driver && fresh.driver.id !== body.driverId && getCurrentTimestamp() * 1000 - fresh.driver.at < DRIVER_LEASE_MS) {
+				throw new ApiError(409, 'TRANSFER_BUSY', 'Another browser is running this transfer');
+			}
+			throw new ApiError(409, 'TRANSFER_CONFLICT', 'Transfer changed, fetch the latest record and retry');
+		}
+		throw error;
+	}
 	await pruneTransfers(env.R2_STORAGE);
 	return json({ saved: true }, 200, NO_STORE);
 }
@@ -110,6 +124,7 @@ export async function handleClearFinishedTransfers(request: Request, env: Env): 
 export async function handleRunTransfer(request: Request, env: Env, id: string): Promise<Response> {
 	await requireOwner(request, env.R2_STORAGE, env.JWT_SECRET, { mutating: true });
 	if (!env.TRANSFER_RUNNER) throw noRunner();
+	const recordId = requireTransferId(id);
 	const body = await readJson<{ indices?: unknown }>(request);
 	if (
 		body.indices !== undefined &&
@@ -117,7 +132,17 @@ export async function handleRunTransfer(request: Request, env: Env, id: string):
 	) {
 		throw new ApiError(400, 'INVALID_REQUEST', 'Invalid file indices');
 	}
-	const queued = await env.TRANSFER_RUNNER.enqueue(requireTransferId(id), body.indices as number[] | undefined);
+	if (body.indices !== undefined) {
+		const existing = await getTransfer(env.R2_STORAGE, recordId);
+		if (!existing) throw new ApiError(404, 'TRANSFER_NOT_FOUND', 'No such transfer');
+		if ((body.indices as number[]).some((index) => index >= existing.files.length)) {
+			throw new ApiError(400, 'INVALID_REQUEST', 'Invalid file indices');
+		}
+		if ((body.indices as number[]).length === 0) {
+			throw new ApiError(400, 'INVALID_REQUEST', 'Invalid file indices');
+		}
+	}
+	const queued = await env.TRANSFER_RUNNER.enqueue(recordId, body.indices as number[] | undefined);
 	return json({ queued }, 202, NO_STORE);
 }
 

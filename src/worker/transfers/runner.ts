@@ -83,11 +83,22 @@ export function createTransferRunner(env: Env): TransferRunner {
 				return writing;
 			}
 			writing = (async () => {
-				do {
-					dirty = false;
-					await save(live.get(id)!).catch(() => undefined);
-				} while (dirty);
-				writing = null;
+				try {
+					do {
+						dirty = false;
+						try {
+							await save(live.get(id)!);
+						} catch (error) {
+							// Never swallow persistence failures: log them and stay dirty so the next
+							// change/flush retries. Reads (snapshot/GET) keep serving the in-memory record meanwhile.
+							console.error('Transfer runner failed to persist record:', error);
+							dirty = true;
+							break;
+						}
+					} while (dirty);
+				} finally {
+					writing = null;
+				}
 			})();
 			return writing;
 		};

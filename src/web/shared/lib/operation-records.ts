@@ -163,7 +163,11 @@ async function drive(csrfToken: string, recordId: string, indices?: number[]): P
 				if (!current) break;
 				await transfersApi.drive(csrfToken, current, driverId).catch((error: unknown) => {
 					// Another browser took the record over: stop here rather than fight it
-					if (error instanceof FilesRequestError && error.code === 'TRANSFER_BUSY') controller.abort();
+					if (error instanceof FilesRequestError && (error.code === 'TRANSFER_BUSY' || error.code === 'TRANSFER_CONFLICT')) {
+						controller.abort();
+						// Show the winner's record instead of this tab's stale copy
+						void refreshRecords().catch(() => undefined);
+					}
 				});
 			} while (dirty);
 			writing = null;
@@ -192,6 +196,25 @@ async function drive(csrfToken: string, recordId: string, indices?: number[]): P
 	return getRecord(recordId);
 }
 
+// A queue request the server refused because this tab lost a race (another tab runs it, the record
+// changed elsewhere, or it is still running): refresh so the list shows the winner, then tell the
+// caller in plain language with the original code kept for display.
+const TRANSFER_RACE_MESSAGES: Record<string, string> = {
+	TRANSFER_BUSY: 'Another tab is already running this transfer.',
+	TRANSFER_CONFLICT: 'This transfer changed elsewhere. The list was refreshed — retry if needed.',
+	TRANSFER_ACTIVE: 'Stop the running transfer first, then retry.',
+};
+
+async function friendlyTransferError(error: unknown): Promise<Error> {
+	if (error instanceof FilesRequestError && error.code in TRANSFER_RACE_MESSAGES) {
+		await refreshRecords().catch(() => undefined);
+		const friendly = new Error(TRANSFER_RACE_MESSAGES[error.code]) as Error & { code?: string };
+		friendly.code = error.code;
+		return friendly;
+	}
+	throw error;
+}
+
 /**
  * Starts (or retries) the unfinished files of a record. With a server runner this only queues the batch and
  * resolves at once, since the server carries on whether or not this tab stays; otherwise it resolves when the
@@ -199,7 +222,11 @@ async function drive(csrfToken: string, recordId: string, indices?: number[]): P
  */
 export async function runOperation(csrfToken: string, recordId: string, indices?: number[]): Promise<OperationRecord | undefined> {
 	if (runner === 'server') {
-		await transfersApi.run(csrfToken, recordId, indices);
+		try {
+			await transfersApi.run(csrfToken, recordId, indices);
+		} catch (error) {
+			throw await friendlyTransferError(error);
+		}
 		await refreshRecords();
 		return undefined;
 	}
@@ -209,7 +236,11 @@ export async function runOperation(csrfToken: string, recordId: string, indices?
 /** Retries every unfinished file of every record, one record after another. */
 export async function retryAllRecords(csrfToken: string): Promise<void> {
 	if (runner === 'server') {
-		await transfersApi.retryAll(csrfToken);
+		try {
+			await transfersApi.retryAll(csrfToken);
+		} catch (error) {
+			throw await friendlyTransferError(error);
+		}
 		await refreshRecords();
 		return;
 	}

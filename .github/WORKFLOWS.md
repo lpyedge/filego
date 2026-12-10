@@ -10,7 +10,7 @@ The `security` job runs `npm run audit:high` (high/critical advisories fail), an
 
 ## Release (`release.yml`)
 
-Triggered by a successful CI run on `main`, a `v*` tag, or manual dispatch. Two jobs, both from the exact commit CI tested: `release` builds `dist/releases/filego-tapdeploy.zip` and publishes it as a GitHub release (the TapDeploy config reads `releases/latest/download/filego-tapdeploy.zip`); `image` pushes `ghcr.io/<owner>/filego` (`:latest` and the release tag) for `docker run` and `docker-compose.example.yml`. After the first publish, set the package to public in GitHub (Packages) so anyone can pull it.
+Triggered by a successful CI run on `main`, a `v*` tag, or manual dispatch. Two jobs from the exact commit CI tested: `release` builds `dist/releases/filego-tapdeploy.zip` and publishes it as a GitHub release (the TapDeploy config reads `releases/latest/download/filego-tapdeploy.zip`); `image` runs after `release` (`needs: [release]`) and pushes `ghcr.io/<owner>/filego` (version tag always, `:latest` only when the release moves `latest`). After the first publish, set the package to public in GitHub (Packages) so anyone can pull it. Re-running an auto-build (`v<version>-build.N`) replaces its asset via `--clobber`; re-pushing an existing manual `v*` tag fails instead of silently replacing it. Manual dispatch only moves `latest` (GitHub release + Docker `:latest`) when `publish_latest=true` (default `false`).
 
 Only two workflows exist: `ci.yml` (test) and `release.yml` (publish). Nothing deploys to Cloudflare from GitHub Actions: use TapDeploy, Workers Builds or `npm run deploy`.
 

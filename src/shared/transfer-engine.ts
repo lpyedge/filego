@@ -30,6 +30,8 @@ export interface OperationFileRecord extends Omit<TransferItem, 'id' | 'action'>
 	copiedBytes?: number;
 	resume?: { operationId: string; cursor: string };
 	error?: string;
+	/** Provider detail behind `error`, safe for the record: single-line, redacted, at most 200 chars */
+	detail?: string;
 }
 export interface OperationRecord {
 	id: string;
@@ -56,11 +58,15 @@ export interface OperationSummary {
 export function summarizeRecord(record: OperationRecord): OperationSummary {
 	const counts = { done: 0, failed: 0, skipped: 0, pending: 0, running: 0 };
 	for (const file of record.files) counts[file.status]++;
+	// Storage-level corruption marker (see StoredTransfer.corrupt): not part of the engine
+	// type, so checked structurally. A corrupt placeholder has no files and must never read as done.
+	const corrupt = (record as { corrupt?: boolean }).corrupt === true;
 	return {
 		total: record.files.length,
 		...counts,
-		status:
-			record.active || counts.pending || counts.running
+		status: corrupt
+			? 'failed'
+			: record.active || counts.pending || counts.running
 				? 'running'
 				: counts.failed === 0 && counts.skipped === 0
 					? 'done'
@@ -80,7 +86,9 @@ export function queueRecord(record: OperationRecord, indices?: number[]): Operat
 		...record,
 		active: true,
 		files: record.files.map((file, i) =>
-			file.status !== 'done' && (indices === undefined || indices.includes(i)) ? { ...file, status: 'pending', error: undefined } : file,
+			file.status !== 'done' && (indices === undefined || indices.includes(i))
+				? { ...file, status: 'pending', error: undefined, detail: undefined }
+				: file,
 		),
 	};
 }
@@ -113,6 +121,32 @@ export function renamedPath(path: string, index: number, directory = false): str
 	const stem = dot > 0 ? name.slice(0, dot) : name;
 	const suffix = dot > 0 ? name.slice(dot) : '';
 	return joinPath(parentPath(path), `${stem}_${index}${suffix}`);
+}
+
+/** Plan the checked entries as batch roots. When a parent and its expanded child are both checked, transfer the tree only once. */
+export function rootItems(
+	entries: EngineEntry[],
+	sourceStorageId: string,
+	destStorageId: string,
+	destDir: string,
+	name: string | null,
+	kind: TransferKind,
+	nativeDirectoryMove = false,
+): TransferItem[] {
+	// When a parent and its expanded child are both checked, transfer the tree only once.
+	const roots = entries.filter((entry) => !entries.some((other) => other.kind === 'directory' && childOf(entry.path, other.path)));
+	return roots.map((entry) => ({
+		id: makeId(),
+		action:
+			entry.kind === 'file' ? 'file' : kind === 'move' && sourceStorageId === destStorageId && nativeDirectoryMove ? 'directory' : 'scan',
+		sourceStorageId,
+		sourcePath: entry.path,
+		name: entry.name,
+		destStorageId,
+		destPath: joinPath(destDir, roots.length === 1 && entries.length === 1 && name !== null ? name : entry.name),
+		version: entry.version,
+		size: entry.size,
+	}));
 }
 
 // --- What the engine needs from its host ---
@@ -181,6 +215,31 @@ export function errorCode(error: unknown): string {
 	if (error instanceof Error && ['DIRECTORY_TOO_LARGE', 'INVALID_CURSOR', 'STORAGE_UNAVAILABLE'].includes(error.message))
 		return error.message;
 	return 'TRANSFER_INTERRUPTED';
+}
+
+// Credential-shaped fragments are never stored on the record, only in server logs
+const SECRET_PATTERN =
+	/(bearer\s+[^\s]+|basic\s+[^\s]+|token\s*[=:]\s*[^\s]+|password\s*[=:]\s*[^\s]+|secret\s*[=:]\s*[^\s]+|cookie\s*[=:]\s*[^\s]+)/gi;
+
+/**
+ * The provider detail behind a failure, safe to keep on the record next to the stable `error` code:
+ * one line, credential-shaped values redacted, truncated to 200 chars. Returns undefined when there is
+ * nothing beyond the code itself, so records stay clean for synthetic errors (stops, interrupts).
+ */
+export function errorDetail(error: unknown): string | undefined {
+	const message =
+		error instanceof Error
+			? error.message
+			: typeof (error as { message?: unknown } | null)?.message === 'string'
+				? (error as { message: string }).message
+				: undefined;
+	if (!message) return undefined;
+	const cleaned = message
+		.replace(/[\r\n\t]+/g, ' ')
+		.replace(SECRET_PATTERN, '[redacted]')
+		.trim();
+	if (!cleaned || cleaned === errorCode(error)) return undefined;
+	return cleaned.slice(0, 200) || undefined;
 }
 
 const statusOf = (error: unknown) => (error as { status?: unknown } | null)?.status;
@@ -316,7 +375,7 @@ export async function runRecord(options: {
 			const itemId = selected.shift()!;
 			let item = store.get()?.files.find((file) => file.id === itemId);
 			if (!item) continue;
-			updateItem(itemId, { status: 'running', copiedBytes: item.resume ? item.size : 0 }, false);
+			updateItem(itemId, { status: 'running', copiedBytes: item.resume ? item.size : 0, detail: undefined }, false);
 			try {
 				const action = item.action ?? 'file';
 				const same = item.sourceStorageId === item.destStorageId;
@@ -442,7 +501,7 @@ export async function runRecord(options: {
 				});
 			} catch (error) {
 				const code = errorCode(error);
-				updateItem(itemId, { status: code === 'TRANSFER_STOPPED' ? 'skipped' : 'failed', error: code });
+				updateItem(itemId, { status: code === 'TRANSFER_STOPPED' ? 'skipped' : 'failed', error: code, detail: errorDetail(error) });
 				if (code === 'STORAGE_CHANGED' || statusOf(error) === 401) {
 					stopReason = code;
 					options.abort();

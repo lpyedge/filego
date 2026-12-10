@@ -15,12 +15,14 @@ import {
 	DRIVER_LEASE_MS,
 	MAX_FINISHED_RECORDS,
 	getTransfer,
+	getTransferWithEtag,
 	putTransfer,
 	pruneTransfers,
 	listTransfers,
 	type StoredTransfer,
 } from '../src/worker/transfers/store';
 import type { OperationFileRecord, OperationRecord } from '../src/shared/transfer-engine';
+import { errorCode, errorDetail, queueRecord, runRecord, summarizeRecord } from '../src/shared/transfer-engine';
 
 type Owner = Awaited<ReturnType<typeof ownerSignIn>>;
 const mutable = env as unknown as { TRANSFER_RUNNER?: TransferRunner };
@@ -347,6 +349,216 @@ describe('copy / move records on the server', () => {
 			});
 			expect(response.status).toBe(409);
 			expect(((await response.json()) as { code: string }).code).toBe('TRANSFER_SERVER_MANAGED');
+		});
+	});
+
+	describe('transfer-record concurrency (P2)', () => {
+		const drive = (id: string, record: unknown, driverId: string) =>
+			admin(owner, `/api/admin/transfers/${id}`, { method: 'PUT', body: { record, driverId } });
+		const running = (record: OperationRecord) => ({
+			...record,
+			active: true,
+			files: record.files.map((file) => ({ ...file, status: 'running' as const })),
+		});
+
+		it('lets only one of two concurrent drivers win, the other gets 409', async () => {
+			const record = await create(owner, newRecord([item('a.txt')]));
+			const [first, second] = await Promise.all([drive(record.id, running(record), 'tab-a'), drive(record.id, running(record), 'tab-b')]);
+			expect([first.status, second.status].sort((a, b) => a - b)).toEqual([200, 409]);
+			const loser = first.status === 409 ? first : second;
+			expect(['TRANSFER_BUSY', 'TRANSFER_CONFLICT']).toContain(((await loser.json()) as { code: string }).code);
+		});
+
+		it('rejects a stale compare-and-swap write with 409 TRANSFER_CONFLICT', async () => {
+			const bucket = env.R2_STORAGE as unknown as R2Bucket;
+			const record = await create(owner, newRecord([item('a.txt')]));
+			const first = await getTransferWithEtag(bucket, record.id);
+			expect(first.record).not.toBeNull();
+			// A newer write moves the etag forward
+			await putTransfer(bucket, { ...(first.record as StoredTransfer), name: 'newer' });
+			await expect(putTransfer(bucket, first.record as StoredTransfer, { expectedEtag: first.etag })).rejects.toMatchObject({
+				status: 409,
+				code: 'TRANSFER_CONFLICT',
+			});
+			// A write presenting the fresh etag still succeeds
+			const second = await getTransferWithEtag(bucket, record.id);
+			await putTransfer(bucket, second.record as StoredTransfer, { expectedEtag: second.etag });
+			expect(((await getTransfer(bucket, record.id)) as StoredTransfer).name).toBe('newer');
+		});
+
+		it('lets an out-of-date tab re-drive a record after it was settled as interrupted', async () => {
+			// Documented choice: re-drive after settle resurrects the record as running, so the tab
+			// retries what the settle marked failed — instead of forcing the tab to refetch with a 409.
+			const record = await create(owner, newRecord([item('a.txt')]));
+			const held = running(record);
+			expect((await drive(record.id, held, 'tab-a')).status).toBe(200);
+			const bucket = env.R2_STORAGE as unknown as R2Bucket;
+			const stored = (await getTransfer(bucket, record.id)) as StoredTransfer;
+			await putTransfer(bucket, { ...stored, driver: { id: 'tab-a', at: Date.now() - DRIVER_LEASE_MS - 1000 } });
+			expect((await list(owner)).records[0].active).toBe(false);
+			expect((await drive(record.id, held, 'tab-a')).status).toBe(200);
+			const revived = (await getTransfer(bucket, record.id)) as StoredTransfer;
+			expect(revived.active).toBe(true);
+			expect(revived.driver?.id).toBe('tab-a');
+		});
+
+		it('forces both drivers past the read before either write: one wins CAS, survivor intact', async () => {
+			// True-parallel race, not a best-effort Promise.all: a barrier on the test bucket's
+			// `get`/`put` holds the first conditional write until both drive requests have finished
+			// their reads (initial fetch + CAS read-check), so both present the SAME etag.
+			// On the old last-writer-wins code both writes would succeed ([200, 200]) because the
+			// second blind overwrite never compares etags; on the CAS code the loser's
+			// `onlyIf.etagMatches` (plus the read-check) rejects it with 409.
+			const record = await create(owner, newRecord([item('a.txt')]));
+			const storage = env.R2_STORAGE as unknown as R2Bucket;
+			const transferKey = `transfers/${record.id}.json`;
+			const rawGet = storage.get.bind(storage) as (...args: unknown[]) => Promise<unknown>;
+			const rawPut = storage.put.bind(storage) as (...args: unknown[]) => Promise<unknown>;
+			let transferReads = 0;
+			let transferPuts = 0;
+			const gatedGet = (async (...args: unknown[]) => {
+				if (args[0] === transferKey) transferReads += 1;
+				return rawGet(...args);
+			}) as unknown as R2Bucket['get'];
+			const gatedPut = (async (...args: unknown[]) => {
+				if (args[0] !== transferKey) return rawPut(...args);
+				transferPuts += 1;
+				if (transferPuts === 1) {
+					// Hold the first write until both drivers have read (2 initial gets + 2 CAS
+					// read-check gets). Poll so the event loop stays free for the other request.
+					const deadline = Date.now() + 2000;
+					while (transferReads < 4 && Date.now() < deadline) {
+						await new Promise((resolve) => setTimeout(resolve, 5));
+					}
+				}
+				return rawPut(...args);
+			}) as unknown as R2Bucket['put'];
+			const wrapped = new Proxy(storage, {
+				get(target, prop) {
+					if (prop === 'get') return gatedGet;
+					if (prop === 'put') return gatedPut;
+					const value: unknown = Reflect.get(target, prop, target);
+					return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+				},
+			});
+			(env as unknown as Record<string, unknown>).R2_STORAGE = wrapped;
+			try {
+				const payloadA = { ...running(record), name: 'drive-a' };
+				const payloadB = { ...running(record), name: 'drive-b' };
+				const [responseA, responseB] = await Promise.all([drive(record.id, payloadA, 'tab-a'), drive(record.id, payloadB, 'tab-b')]);
+				expect([responseA.status, responseB.status].sort((a, b) => a - b)).toEqual([200, 409]);
+				const winner = responseA.status === 200 ? { driverId: 'tab-a', name: 'drive-a' } : { driverId: 'tab-b', name: 'drive-b' };
+				const loser = responseA.status === 409 ? responseA : responseB;
+				expect(['TRANSFER_BUSY', 'TRANSFER_CONFLICT']).toContain(((await loser.json()) as { code: string }).code);
+				// Survivor intact: exactly the winner's payload, driven by the winner, nothing mixed.
+				const stored = (await getTransfer(storage, record.id)) as StoredTransfer;
+				expect(stored.name).toBe(winner.name);
+				expect(stored.active).toBe(true);
+				expect(stored.driver?.id).toBe(winner.driverId);
+				expect(stored.corrupt).not.toBe(true);
+				expect(stored.files).toHaveLength(1);
+				expect(stored.files[0].status).toBe('running');
+			} finally {
+				(env as unknown as Record<string, unknown>).R2_STORAGE = storage;
+			}
+		});
+	});
+
+	describe('error visibility (P4)', () => {
+		it('surfaces a transfer record that no longer parses instead of dropping it', async () => {
+			const bucket = env.R2_STORAGE as unknown as R2Bucket;
+			const id = crypto.randomUUID();
+			await bucket.put(`transfers/${id}.json`, '{not valid json', {
+				httpMetadata: { contentType: 'application/json' },
+			});
+			const found = (await listTransfers(bucket)).find((record) => record.id === id);
+			expect(found).toMatchObject({ id, files: [], active: false, corrupt: true });
+			expect(await getTransfer(bucket, id)).toMatchObject({ id, corrupt: true, files: [] });
+			expect((await getTransferWithEtag(bucket, id)).record).toMatchObject({ id, corrupt: true });
+		});
+
+		it('treats a corrupt record as failed so clear-finished leaves the evidence in place', async () => {
+			const bucket = env.R2_STORAGE as unknown as R2Bucket;
+			const id = crypto.randomUUID();
+			await bucket.put(`transfers/${id}.json`, '{not valid json', {
+				httpMetadata: { contentType: 'application/json' },
+			});
+			const found = (await listTransfers(bucket)).find((record) => record.id === id);
+			expect(found).toMatchObject({ id, files: [], active: false, corrupt: true });
+			// Visible as failed in history, never as done
+			expect(summarizeRecord(found as StoredTransfer).status).toBe('failed');
+			const response = await admin(owner, '/api/admin/transfers/clear-finished', { method: 'POST', body: {} });
+			expect(((await response.json()) as { removed: number }).removed).toBe(0);
+			expect((await list(owner)).records.some((record) => record.id === id)).toBe(true);
+			expect(await getTransfer(bucket, id)).toMatchObject({ id, corrupt: true });
+		});
+
+		it('keeps the stable error code while storing truncated, redacted provider detail', async () => {
+			const failure = Object.assign(new Error(`vessel reports QUOTA exceeded on bucket bravo; token=abc123 ${'x'.repeat(300)}`), {
+				code: 'QUOTA_BYTES',
+				status: 413,
+			});
+			expect(errorCode(failure)).toBe('QUOTA_BYTES');
+			const detail = errorDetail(failure);
+			expect(detail).toBeDefined();
+			expect(detail!.length).toBeLessThanOrEqual(200);
+			expect(detail).toContain('vessel reports QUOTA exceeded');
+			expect(detail).not.toContain('abc123');
+			expect(detail).toContain('[redacted]');
+			// Nothing beyond the code itself: no redundant detail stored
+			expect(errorDetail(Object.assign(new Error('TRANSFER_STOPPED'), { name: 'AbortError' }))).toBeUndefined();
+			expect(errorDetail(new Error('whatever'))).toBe('whatever');
+			expect(errorDetail(null)).toBeUndefined();
+		});
+
+		it('runRecord stores both the stable code and the provider detail on a failed file', async () => {
+			let record: OperationRecord = {
+				id: crypto.randomUUID(),
+				kind: 'copy',
+				createdAt: Date.now(),
+				sourceStorageId: 'r2',
+				destStorageId: 'r2',
+				destDir: 'dest',
+				name: null,
+				overwrite: true,
+				files: [
+					{
+						id: 'f1',
+						action: 'file',
+						sourceStorageId: 'r2',
+						sourcePath: 'src/a.txt',
+						name: 'a.txt',
+						destStorageId: 'r2',
+						destPath: 'dest/a.txt',
+						status: 'pending',
+					},
+				],
+			};
+			const store = {
+				get: () => record,
+				change: (change: (current: OperationRecord) => OperationRecord) => {
+					record = change(record);
+				},
+			};
+			const providerMessage = `provider QUOTA_BYTES on bucket bravo ${'y'.repeat(300)}`;
+			const api = {
+				stat: async () => null,
+				list: async () => ({ entries: [], cursor: null }),
+				mkdir: async () => {},
+				removeEmptyDirectory: async () => {},
+				step: async () => {
+					throw Object.assign(new Error(providerMessage), { code: 'QUOTA_BYTES', status: 413 });
+				},
+			};
+			await runRecord({ store, api, signal: new AbortController().signal, abort: () => {} });
+			expect(record.active).toBe(false);
+			expect(record.files[0].status).toBe('failed');
+			expect(record.files[0].error).toBe('QUOTA_BYTES');
+			expect(record.files[0].detail).toBeDefined();
+			expect(record.files[0].detail!.length).toBeLessThanOrEqual(200);
+			// Retrying clears the previous detail along with the error
+			expect(queueRecord(record).files[0].detail).toBeUndefined();
+			expect(queueRecord(record).files[0].error).toBeUndefined();
 		});
 	});
 });

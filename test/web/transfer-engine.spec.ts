@@ -3,6 +3,7 @@ import {
 	expandDirectory,
 	interruptRecord,
 	queueRecord,
+	rootItems,
 	runRecord,
 	summarizeRecord,
 	transferFile,
@@ -292,5 +293,27 @@ describe('expandDirectory', () => {
 		await expect(
 			expandDirectory(root, 'copy', async () => ({ entries: [{ path: 'elsewhere/x', name: 'x', kind: 'file' }], cursor: null })),
 		).rejects.toThrow('STORAGE_UNAVAILABLE');
+	});
+});
+
+describe('rootItems', () => {
+	it('renames a lone file but transfers a checked parent only once, without renaming', () => {
+		const lone = rootItems([{ path: 'src/a.txt', name: 'a.txt', kind: 'file', size: 3 }], 'a', 'b', 'dest', 'renamed.txt', 'copy');
+		expect(lone).toHaveLength(1);
+		expect(lone[0]).toMatchObject({ action: 'file', sourcePath: 'src/a.txt', destPath: 'dest/renamed.txt' });
+
+		const tree = rootItems(
+			[
+				{ path: 'src/docs', name: 'docs', kind: 'directory' },
+				{ path: 'src/docs/a.txt', name: 'a.txt', kind: 'file', size: 3 },
+			],
+			'a',
+			'b',
+			'dest',
+			'renamed.txt',
+			'copy',
+		);
+		expect(tree).toHaveLength(1);
+		expect(tree[0]).toMatchObject({ action: 'scan', sourcePath: 'src/docs', destPath: 'dest/docs' });
 	});
 });

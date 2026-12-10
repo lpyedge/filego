@@ -11,6 +11,7 @@ import { storageDisplayName } from '@/lib/storage-label';
 import { codeKeyFor } from '@/lib/errors';
 import { useFormatBytes } from '@/hooks/useFormatBytes';
 import { useI18n } from '@/i18n/I18nProvider';
+import type { MessageKey } from '@/i18n';
 import {
 	clearFinishedRecords,
 	getRunnerMode,
@@ -99,6 +100,13 @@ const actionKeys = {
 	rmdir: 'myfiles.opRmdir',
 	directory: 'myfiles.opDirectory',
 } as const;
+
+// Two tabs racing one record answer 409: say what happened instead of the raw code.
+const transferRaceKeys: Record<string, MessageKey> = {
+	TRANSFER_BUSY: 'myfiles.opTransferBusy',
+	TRANSFER_CONFLICT: 'myfiles.opTransferConflict',
+	TRANSFER_ACTIVE: 'myfiles.opTransferActive',
+};
 
 // Copy / move history as a page. The list lives on the page; the detail is a modal on top.
 export function HistoryPage({ csrfToken }: { csrfToken: string }) {
@@ -366,7 +374,8 @@ function OperationDetail({
 												{file.resume && <p className="text-xs text-amber-700">{t('myfiles.opDeletePending')}</p>}
 												{file.error && (
 													<p className={`text-xs ${file.status === 'skipped' ? 'text-amber-700' : 'text-red-700'}`}>
-														{t(codeKeyFor(file.error) ?? 'myfiles.actionFailed')} <span className="text-gray-500">({file.error})</span>
+														{t(transferRaceKeys[file.error] ?? codeKeyFor(file.error) ?? 'myfiles.actionFailed')}{' '}
+														<span className="text-gray-500">({file.error})</span>
 													</p>
 												)}
 											</div>
