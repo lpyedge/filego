@@ -149,7 +149,7 @@
 	"myfiles.open": "マイファイル",
 	"myfiles.openItem": "開く",
 	"myfiles.preview": "プレビュー",
-	"myfiles.previewTooLarge": "このファイルは大きすぎて編集できません。",
+	"myfiles.previewTooLarge": "オンライン上限（{limit}）を超えているため、ダウンロードして確認・編集してください。",
 	"myfiles.providerAdd": "プロバイダーを追加",
 	"myfiles.providerSectionBasic": "基本情報",
 	"myfiles.providerSectionConnection": "接続",
@@ -530,7 +530,6 @@
 	"myfiles.indentLabel": "インデント",
 	"myfiles.indentSpaces": "スペース {n}",
 	"myfiles.cursorPos": "{line} 行 {col} 列",
-	"myfiles.truncated": "先頭の {size} を表示しています。読み取り専用です。",
 	"myfiles.unmappable": "{encoding} では保存できません。{char} は使えません。UTF-8 を選ぶか、この文字を削除してください。",
 	"myfiles.openAsHex": "16進数で表示",
 	"myfiles.openAsText": "テキストで表示",
@@ -575,5 +574,6 @@
 	"share.titleLabel": "共有メモ（任意）",
 	"share.titlePlaceholder": "例：家族向けの旅行写真",
 	"retrieve.showMore": "全文を表示",
-	"retrieve.showLess": "閉じる"
+	"retrieve.showLess": "閉じる",
+	"myfiles.loadedOf": "読み込み済み {loaded} / 全体 {total}"
 }

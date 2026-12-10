@@ -282,3 +282,28 @@ export const RetryIcon = (p: IconProps) => (
 		<path d="M3 3v5h5" />
 	</Icon>
 );
+
+// Sort: descending bars with a down arrow. The one ordering control, everywhere.
+export const SortIcon = (p: IconProps) => (
+	<Icon {...p}>
+		<path d="M7 4v13" />
+		<path d="m4 14 3 3 3-3" />
+		<path d="M13 6h8" />
+		<path d="M13 12h5" />
+		<path d="M13 18h2" />
+	</Icon>
+);
+
+export const ArrowUpIcon = (p: IconProps) => (
+	<Icon {...p}>
+		<path d="M12 19V5" />
+		<path d="m5 12 7-7 7 7" />
+	</Icon>
+);
+
+export const ArrowDownIcon = (p: IconProps) => (
+	<Icon {...p}>
+		<path d="M12 5v14" />
+		<path d="m19 12-7 7-7-7" />
+	</Icon>
+);

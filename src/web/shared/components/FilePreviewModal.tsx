@@ -44,8 +44,14 @@ interface FilePreviewModalProps {
 	onSignedOut: () => void;
 }
 
-// Reading and saving share one ceiling: the server refuses a text write over 1 MiB, so a longer file opens read-only
-const TEXT_LIMIT_BYTES = 1024 * 1024;
+// First paint reads a small prefix so even sizable files open instantly; "Load more"
+// pages the rest in with ranged reads. Text files over TEXT_VIEW_LIMIT_BYTES never
+// reach the web editor at all: they are download-only, up front, with no partial
+// editing state and no special-cased save path. Keep this number in step with the
+// worker's LIMITS.maxTextBytes.
+const PREVIEW_FIRST_BYTES = 256 * 1024;
+const PREVIEW_MORE_BYTES = 1024 * 1024;
+const TEXT_VIEW_LIMIT_BYTES = 5 * 1024 * 1024;
 
 const selectClass = 'rounded-md border border-gray-300 bg-white px-1.5 py-1 text-xs disabled:bg-gray-50 disabled:text-gray-500';
 
@@ -80,9 +86,14 @@ export function FilePreviewModal({ csrfToken, storageId, entry, kind, gallery, o
 	const [doc, setDoc] = useState('');
 	const [editing, setEditing] = useState(false);
 	const [dirty, setDirty] = useState(false);
+	// Whether the fully decoded bytes contain characters the current encoding cannot
+	// represent: saving would write U+FFFD over the originals, so editing stays off.
+	// The editor's own text is the source of truth after appends; this only gates editing.
+	const [lossy, setLossy] = useState(false);
 	const [wrap, setWrap] = useState(false);
 	const [cursor, setCursor] = useState({ line: 1, column: 1 });
 	const [saving, setSaving] = useState(false);
+	const [loadingMore, setLoadingMore] = useState(false);
 	const [copied, setCopied] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [confirmDiscard, setConfirmDiscard] = useState(false);
@@ -104,15 +115,25 @@ export function FilePreviewModal({ csrfToken, storageId, entry, kind, gallery, o
 	);
 	const onFailure = useCallback((err: unknown) => setError(failureText(err)), [failureText]);
 
-	// Text and unnamed files are read once, here; the bytes stay so another encoding can reread them without a request
+	// Text and unnamed files page in here; the bytes accumulate so another encoding
+	// can reread them without a request, and "Load more" appends the next chunk.
+	// Files already known to be over the viewer limit open straight into the
+	// download-only view without fetching their bodies first.
 	useEffect(() => {
 		if (kind !== 'text' && kind !== 'sniff') return;
+		if ((entry.size ?? 0) > TEXT_VIEW_LIMIT_BYTES) {
+			setFile({ raw: new Uint8Array(0), truncated: true, total: entry.size ?? null });
+			setDetected('utf-8');
+			setCodec('utf-8');
+			setBaseCodec('utf-8');
+			return;
+		}
 		const controller = new AbortController();
 		filesApi
-			.readBytes(storageId, entry.path, 0, TEXT_LIMIT_BYTES, controller.signal)
+			.readBytes(storageId, entry.path, 0, PREVIEW_FIRST_BYTES, controller.signal)
 			.then(({ bytes, size }) => {
 				const total = size ?? entry.size ?? null;
-				const truncated = total !== null ? total > bytes.length : bytes.length >= TEXT_LIMIT_BYTES;
+				const truncated = total !== null ? total > bytes.length : bytes.length >= PREVIEW_FIRST_BYTES;
 				const guess = detectEncoding(bytes, {
 					lang: readingLanguage(navigator.languages ?? [navigator.language]),
 					partial: truncated,
@@ -123,6 +144,7 @@ export function FilePreviewModal({ csrfToken, storageId, entry, kind, gallery, o
 				setBaseCodec(guess);
 				const opened = openText(bytes, guess, truncated);
 				setDoc(opened.doc);
+				setLossy(opened.doc.includes('\ufffd'));
 				setEol(opened.eol);
 				setBaseEol(opened.eol);
 				setMode(looksBinary(bytes) ? 'hex' : 'text');
@@ -138,10 +160,13 @@ export function FilePreviewModal({ csrfToken, storageId, entry, kind, gallery, o
 	const indent = useMemo(() => detectIndent(doc), [doc]);
 	const language = useMemo(() => languageFor(entry.name), [entry.name]);
 	const readOnly = !editing || (file?.truncated ?? true);
-	// Bytes the chosen encoding cannot read became U+FFFD: saving would write those characters over the originals
-	const lossy = doc.includes('\ufffd');
 	const canEdit = !!entry.version && !!file && !file.truncated && !lossy;
 	const changed = dirty || codec !== baseCodec || eol !== baseEol;
+	// A file known to be over the viewer ceiling never reaches the editor: the blocked
+	// view below offers the download instead. Unknown totals are judged by what has
+	// been read so far, so an endless stream cannot fill memory unchecked either.
+	const knownTotal = file?.total ?? entry.size ?? null;
+	const tooLarge = knownTotal !== null ? knownTotal > TEXT_VIEW_LIMIT_BYTES : (file?.raw.length ?? 0) > TEXT_VIEW_LIMIT_BYTES;
 
 	const requestClose = () => {
 		if (dirty) setConfirmDiscard(true);
@@ -154,6 +179,7 @@ export function FilePreviewModal({ csrfToken, storageId, entry, kind, gallery, o
 		if (!editing && file) {
 			const opened = openText(file.raw, next, file.truncated);
 			setDoc(opened.doc);
+			setLossy(opened.doc.includes('\ufffd'));
 			setEol(opened.eol);
 			setBaseCodec(next);
 			setBaseEol(opened.eol);
@@ -165,8 +191,9 @@ export function FilePreviewModal({ csrfToken, storageId, entry, kind, gallery, o
 		if (saving || !entry.version || !file || readOnly) return;
 		setError(null);
 		let bytes: Uint8Array;
+		const text = editor.current?.getText() ?? '';
 		try {
-			bytes = encodeText(applyEol(editor.current?.getText() ?? '', eol), codec);
+			bytes = encodeText(applyEol(text, eol), codec);
 		} catch (err) {
 			if (err instanceof UnmappableCharacterError) {
 				setError(
@@ -179,15 +206,21 @@ export function FilePreviewModal({ csrfToken, storageId, entry, kind, gallery, o
 			}
 			throw err;
 		}
-		if (bytes.length > TEXT_LIMIT_BYTES) {
-			setError(t('myfiles.previewTooLarge'));
+		if (bytes.length > TEXT_VIEW_LIMIT_BYTES) {
+			setError(
+				t('myfiles.previewTooLarge', {
+					limit: formatBytes(TEXT_VIEW_LIMIT_BYTES, locale, { zero: t('size.zero'), bytes: t('size.bytes') }),
+				}),
+			);
 			return;
 		}
 		setSaving(true);
 		try {
 			const result = await filesApi.saveBytes(csrfToken, storageId, entry.path, entry.version, bytes);
-			// The saved bytes are the new baseline: rereading in another encoding now means these bytes
+			// The saved bytes are the new baseline: rereading in another encoding now means these bytes.
+			// They just encoded cleanly, so nothing is unrepresentable anymore.
 			setFile({ raw: bytes, truncated: false, total: bytes.length });
+			setLossy(false);
 			setBaseCodec(codec);
 			setBaseEol(eol);
 			setDirty(false);
@@ -205,8 +238,38 @@ export function FilePreviewModal({ csrfToken, storageId, entry, kind, gallery, o
 		setDirty(false);
 		setCodec(baseCodec);
 		setEol(baseEol);
-		if (file) setDoc(openText(file.raw, baseCodec, file.truncated).doc);
+		if (file) {
+			const reopened = openText(file.raw, baseCodec, file.truncated);
+			setDoc(reopened.doc);
+			setLossy(reopened.doc.includes('\ufffd'));
+		}
 		setDocKey((key) => key + 1);
+	};
+
+	// Appends the next chunk to the bytes on screen and swaps the editor content in
+	// place (no remount, no scroll jump, no undo pollution). Editing stays locked
+	// until nothing remains: saving a partial document would silently drop the tail.
+	const loadMore = async () => {
+		if (loadingMore || saving || editing || !file || !file.truncated || tooLarge) return;
+		setLoadingMore(true);
+		setError(null);
+		try {
+			const start = file.raw.length;
+			const { bytes, size } = await filesApi.readBytes(storageId, entry.path, start, PREVIEW_MORE_BYTES);
+			const raw = new Uint8Array(file.raw.length + bytes.length);
+			raw.set(file.raw, 0);
+			raw.set(bytes, file.raw.length);
+			const total = size ?? file.total;
+			const truncated = total !== null ? total > raw.length : bytes.length >= PREVIEW_MORE_BYTES;
+			setFile({ raw, truncated, total });
+			const opened = openText(raw, codec, truncated);
+			setLossy(opened.doc.includes('\ufffd'));
+			editor.current?.replaceText(opened.doc);
+		} catch (err) {
+			onFailure(err);
+		} finally {
+			setLoadingMore(false);
+		}
 	};
 
 	const copy = () => {
@@ -214,6 +277,15 @@ export function FilePreviewModal({ csrfToken, storageId, entry, kind, gallery, o
 			setCopied(ok);
 			if (!ok) setError(t('share.copyFailed'));
 		});
+	};
+
+	const downloadWhole = () => {
+		const anchor = document.createElement('a');
+		anchor.href = filesApi.contentUrl(storageId, entry.path);
+		anchor.download = entry.name;
+		document.body.appendChild(anchor);
+		anchor.click();
+		anchor.remove();
 	};
 
 	const src = filesApi.contentUrl(storageId, entry.path, true);
@@ -248,101 +320,122 @@ export function FilePreviewModal({ csrfToken, storageId, entry, kind, gallery, o
 						</div>
 					</div>
 				)}
-				{file && mode === 'text' && (
-					<div>
-						<div className="mb-2 flex flex-wrap items-center gap-2">
-							{!editing && <Button onClick={copy}>{copied ? t('myfiles.copied') : t('myfiles.copyText')}</Button>}
-							{!editing && canEdit && (
-								<Button
-									onClick={() => {
-										setError(null);
-										setCopied(false);
-										setEditing(true);
-									}}
-								>
-									{t('myfiles.edit')}
-								</Button>
-							)}
-							{editing && (
-								<>
-									<Button variant="primary" disabled={saving || !changed} onClick={save}>
-										{saving ? t('common.loading') : t('myfiles.save')}
-									</Button>
-									<Button disabled={saving} onClick={cancelEditing}>
-										{t('common.cancel')}
-									</Button>
-								</>
-							)}
-							{!editing && <Button onClick={() => setMode('hex')}>{t('myfiles.openAsHex')}</Button>}
-							<label className="ml-auto flex items-center gap-1.5 text-xs text-gray-700">
-								<input type="checkbox" checked={wrap} onChange={(event) => setWrap(event.target.checked)} />
-								{t('myfiles.wrap')}
-							</label>
-						</div>
-						{lossy && !file.truncated && (
-							<p className="mb-2 text-xs text-amber-700" role="status">
-								{t('myfiles.lossy')}
+				{file &&
+					mode === 'text' &&
+					(tooLarge ? (
+						<div>
+							<p className="mb-2 text-sm text-gray-700">
+								{t('myfiles.previewTooLarge', {
+									limit: formatBytes(TEXT_VIEW_LIMIT_BYTES, locale, { zero: t('size.zero'), bytes: t('size.bytes') }),
+								})}
 							</p>
-						)}
-						{file.truncated && (
-							<p className="mb-2 text-xs text-amber-700" role="status">
-								{t('myfiles.truncated', { size: formatBytes(file.raw.length, locale, { zero: t('size.zero'), bytes: t('size.bytes') }) })}
-							</p>
-						)}
-						<CodeEditor
-							key={docKey}
-							ref={editor}
-							text={doc}
-							language={language}
-							readOnly={readOnly || saving}
-							wrap={wrap}
-							indent={indent.unit}
-							label={entry.name}
-							onDirty={setDirty}
-							onCursor={(line, column) => setCursor({ line, column })}
-							onSave={() => void save()}
-						/>
-						<div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-600">
-							<label className="flex items-center gap-1.5" title={t('myfiles.encodingHint')}>
-								{t('myfiles.encoding')}
-								<select
-									className={selectClass}
-									value={codec}
-									disabled={saving}
-									onChange={(event) => changeCodec(event.target.value as CodecId)}
-								>
-									{CODEC_IDS.map((id) => (
-										<option key={id} value={id}>
-											{CODEC_LABELS[id]}
-										</option>
-									))}
-								</select>
-							</label>
-							<span>{t('myfiles.encodingDetected', { name: CODEC_LABELS[detected] })}</span>
-							<label className="flex items-center gap-1.5">
-								{t('myfiles.eol')}
-								<select
-									className={selectClass}
-									value={eol}
-									disabled={!editing || saving}
-									onChange={(event) => setEol(event.target.value as Eol)}
-								>
-									{(Object.keys(EOL_TEXT) as Eol[]).map((id) => (
-										<option key={id} value={id}>
-											{id.toUpperCase()}
-										</option>
-									))}
-								</select>
-							</label>
-							<span>
-								{t('myfiles.indentLabel')}: {indent.unit === '\t' ? 'Tab' : t('myfiles.indentSpaces', { n: indent.unit.length })}
-							</span>
-							<span className="ml-auto tabular-nums" aria-live="off">
-								{t('myfiles.cursorPos', { line: cursor.line, col: cursor.column })}
-							</span>
+							<Button onClick={downloadWhole}>
+								{t('myfiles.download')}
+							</Button>
 						</div>
-					</div>
-				)}
+					) : (
+						<div>
+							<div className="mb-2 flex flex-wrap items-center gap-2">
+								{!editing && <Button onClick={copy}>{copied ? t('myfiles.copied') : t('myfiles.copyText')}</Button>}
+								{!editing && canEdit && (
+									<Button
+										onClick={() => {
+											setError(null);
+											setCopied(false);
+											setEditing(true);
+										}}
+									>
+										{t('myfiles.edit')}
+									</Button>
+								)}
+								{editing && (
+									<>
+										<Button variant="primary" disabled={saving || !changed} onClick={save}>
+											{saving ? t('common.loading') : t('myfiles.save')}
+										</Button>
+										<Button disabled={saving} onClick={cancelEditing}>
+											{t('common.cancel')}
+										</Button>
+									</>
+								)}
+								{!editing && <Button onClick={() => setMode('hex')}>{t('myfiles.openAsHex')}</Button>}
+								<label className="ml-auto flex items-center gap-1.5 text-xs text-gray-700">
+									<input type="checkbox" checked={wrap} onChange={(event) => setWrap(event.target.checked)} />
+									{t('myfiles.wrap')}
+								</label>
+							</div>
+							{lossy && !file.truncated && (
+								<p className="mb-2 text-xs text-amber-700" role="status">
+									{t('myfiles.lossy')}
+								</p>
+							)}
+							{file && file.truncated && !editing && (
+								<p className="mb-2 flex flex-wrap items-center gap-2 text-xs text-amber-700" role="status">
+									<span className="tabular-nums">
+										{t('myfiles.loadedOf', {
+											loaded: formatBytes(file.raw.length, locale, { zero: t('size.zero'), bytes: t('size.bytes') }),
+											total: file.total === null ? '?' : formatBytes(file.total, locale, { zero: t('size.zero'), bytes: t('size.bytes') }),
+										})}
+									</span>
+									<Button size="sm" onClick={() => void loadMore()} disabled={loadingMore || saving}>
+										{loadingMore ? t('common.loading') : t('myfiles.loadMore')}
+									</Button>
+								</p>
+							)}
+							<CodeEditor
+								key={docKey}
+								ref={editor}
+								text={doc}
+								language={language}
+								readOnly={readOnly || saving}
+								wrap={wrap}
+								indent={indent.unit}
+								label={entry.name}
+								onDirty={setDirty}
+								onCursor={(line, column) => setCursor({ line, column })}
+								onSave={() => void save()}
+							/>
+							<div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-600">
+								<label className="flex items-center gap-1.5" title={t('myfiles.encodingHint')}>
+									{t('myfiles.encoding')}
+									<select
+										className={selectClass}
+										value={codec}
+										disabled={saving}
+										onChange={(event) => changeCodec(event.target.value as CodecId)}
+									>
+										{CODEC_IDS.map((id) => (
+											<option key={id} value={id}>
+												{CODEC_LABELS[id]}
+											</option>
+										))}
+									</select>
+								</label>
+								<span>{t('myfiles.encodingDetected', { name: CODEC_LABELS[detected] })}</span>
+								<label className="flex items-center gap-1.5">
+									{t('myfiles.eol')}
+									<select
+										className={selectClass}
+										value={eol}
+										disabled={!editing || saving}
+										onChange={(event) => setEol(event.target.value as Eol)}
+									>
+										{(Object.keys(EOL_TEXT) as Eol[]).map((id) => (
+											<option key={id} value={id}>
+												{id.toUpperCase()}
+											</option>
+										))}
+									</select>
+								</label>
+								<span>
+									{t('myfiles.indentLabel')}: {indent.unit === '\t' ? 'Tab' : t('myfiles.indentSpaces', { n: indent.unit.length })}
+								</span>
+								<span className="ml-auto tabular-nums" aria-live="off">
+									{t('myfiles.cursorPos', { line: cursor.line, col: cursor.column })}
+								</span>
+							</div>
+						</div>
+					))}
 			</Dialog>
 			{confirmDiscard && (
 				<ConfirmDialog

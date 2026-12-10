@@ -98,14 +98,31 @@ test('sort orders the listing by size, ascending and descending', async ({ page,
 	expect(await orderedNames(page, tag)).toEqual([`m-${tag}.txt`, `z-${tag}.txt`]);
 
 	// Size ascending flips them; the summary line stays on screen throughout
-	await page.getByRole('button', { name: 'Name', exact: true }).click();
+	await page.getByRole('button', { name: 'Sort: Name', exact: true }).click();
 	await page.getByRole('menuitem', { name: 'Size', exact: true }).click();
 	expect(await orderedNames(page, tag)).toEqual([`z-${tag}.txt`, `m-${tag}.txt`]);
 	await expect(page.getByText(/items · \d+ files ·/)).toBeVisible();
 
-	await page.getByRole('button', { name: 'Size', exact: true }).click();
-	await page.getByRole('menuitem', { name: 'Descending', exact: true }).click();
+	await page.getByRole('button', { name: 'Ascending', exact: true }).click();
 	expect(await orderedNames(page, tag)).toEqual([`m-${tag}.txt`, `z-${tag}.txt`]);
+});
+
+test('header My Files returns to the locations root', async ({ page, request }) => {
+	const clientIp = randomClientIp();
+	const headers = await ownerHeaders(request, clientIp);
+	const tag = Date.now().toString(36);
+	const storageId = await signIn(page, request, clientIp, headers);
+	await request.post('/api/admin/files/mkdir', { headers, data: { storageId, path: `home-${tag}` } });
+	await page.reload();
+	await ensureFilesView(page);
+	await revealEntry(page, `home-${tag}`);
+	await page.locator(`[data-entry-row="home-${tag}"]`).evaluate((e: any) => e.scrollIntoView({ block: 'center' }));
+	await page.locator(`[data-entry-row="home-${tag}"]`).click();
+	await expect(page).toHaveURL(/\/portal\/files\/.+/);
+	// The header button is a home button: back to the locations root, not stuck in the folder.
+	await page.getByRole('navigation', { name: 'FileGo' }).getByRole('button', { name: 'My Files', exact: true }).click();
+	await expect(page.getByText(/Select a provider to browse its files/)).toBeVisible();
+	await expect(page).toHaveURL(/\/portal\/files\/?(\?.*)?$/);
 });
 
 test('rename via the row menu renames in place', async ({ page, request }) => {
@@ -219,6 +236,88 @@ test('shares search filters by code and title', async ({ page, request }) => {
 	await expect(page.getByTestId('share-row').filter({ hasText: code })).toBeVisible();
 	await page.getByPlaceholder('Search shares').fill('no-such-share-anywhere');
 	await expect(page.getByTestId('share-row')).toHaveCount(0);
+});
+
+// Pages the preview to the end: the Load more control vanishes once everything is on screen.
+async function loadFully(page: Page) {
+	for (let i = 0; i < 30; i++) {
+		const more = page.getByRole('button', { name: 'Load more', exact: true });
+		if ((await more.count()) === 0) return;
+		await more.first().click();
+		await expect(more.first()).toHaveCount(0, { timeout: 30000 });
+	}
+	throw new Error('preview did not finish loading');
+}
+
+test('large text previews in chunks and saves back to the server', async ({ page, request }) => {
+	const clientIp = randomClientIp();
+	const headers = await ownerHeaders(request, clientIp);
+	const tag = Date.now().toString(36);
+	const storageId = await signIn(page, request, clientIp, headers);
+	const dir = `big-${tag}`;
+	await putFile(request, clientIp, headers, storageId, dir, `big-${tag}.txt`, `base ${'x'.repeat(400 * 1024)}`);
+	await page.reload();
+	await ensureFilesView(page);
+	await revealEntry(page, dir);
+	await page.locator(`[data-entry-row="${dir}"]`).evaluate((e: any) => e.scrollIntoView({ block: 'center' }));
+	await page.locator(`[data-entry-row="${dir}"]`).click();
+	await expect(page.locator(`[data-entry-row="${dir}/big-${tag}.txt"]`).first()).toBeVisible();
+
+	await page
+		.locator(`[data-entry-row="${dir}/big-${tag}.txt"]`)
+		.getByRole('button', { name: `big-${tag}.txt · More actions` })
+		.click();
+	await page.getByRole('menuitem', { name: 'Preview', exact: true }).click();
+	const dialog = page.getByRole('dialog', { name: `big-${tag}.txt` });
+	await expect(dialog).toBeVisible();
+	// First paint is only the prefix; the rest arrives on request.
+	await expect(dialog.getByText(/Loaded .* of/)).toBeVisible();
+	await loadFully(page);
+	await expect(dialog.getByRole('button', { name: 'Edit', exact: true })).toBeEnabled();
+
+	// Editing is unlocked only on the complete document, so saving cannot drop a tail.
+	await dialog.getByRole('button', { name: 'Edit', exact: true }).click();
+	await dialog.getByRole('textbox', { name: `big-${tag}.txt` }).press('End');
+	await page.keyboard.type('EDITED-TAIL', { delay: 0 });
+	await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+	await expect(dialog.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+	await expect(page.getByText('Saved.')).toBeVisible();
+	const saved = await request.get(`/api/admin/files/content?storageId=${storageId}&path=${encodeURIComponent(`${dir}/big-${tag}.txt`)}`, {
+		headers,
+	});
+	expect(await saved.text()).toContain('EDITED-TAIL');
+});
+
+test('over-limit text is download-only up front', async ({ page, request }) => {
+	const clientIp = randomClientIp();
+	const headers = await ownerHeaders(request, clientIp);
+	const tag = Date.now().toString(36);
+	const storageId = await signIn(page, request, clientIp, headers);
+	const dir = `huge-${tag}`;
+	await putFile(request, clientIp, headers, storageId, dir, `huge-${tag}.txt`, `base ${'y'.repeat(6 * 1024 * 1024)}`);
+	await page.reload();
+	await ensureFilesView(page);
+	await revealEntry(page, dir);
+	await page.locator(`[data-entry-row="${dir}"]`).evaluate((e: any) => e.scrollIntoView({ block: 'center' }));
+	await page.locator(`[data-entry-row="${dir}"]`).click();
+	await expect(page.locator(`[data-entry-row="${dir}/huge-${tag}.txt"]`).first()).toBeVisible();
+
+	await page
+		.locator(`[data-entry-row="${dir}/huge-${tag}.txt"]`)
+		.getByRole('button', { name: `huge-${tag}.txt · More actions` })
+		.click();
+	await page.getByRole('menuitem', { name: 'Preview', exact: true }).click();
+	const dialog = page.getByRole('dialog', { name: `huge-${tag}.txt` });
+	await expect(dialog).toBeVisible();
+	// Blocked up front: no editor, no Load more, just the notice and a download.
+	await expect(dialog.getByText(/online limit|線上|オンライン/)).toBeVisible();
+	await expect(dialog.getByRole('button', { name: 'Load more', exact: true })).toHaveCount(0);
+	await expect(dialog.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
+	const [download] = await Promise.all([
+		page.waitForEvent('download'),
+		dialog.getByRole('button', { name: 'Download', exact: true }).click(),
+	]);
+	expect(download.suggestedFilename()).toBe(`huge-${tag}.txt`);
 });
 
 test('selected files download as one ZIP', async ({ page, request }) => {

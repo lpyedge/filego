@@ -90,7 +90,7 @@ describe('managed file text save (PUT /api/admin/files/content)', () => {
 		expect(await (await userBucket().get('mounts/r2/note.txt'))!.text()).toBe('second edit');
 	});
 
-	it('validates the target and bounds the body at 1 MiB', async () => {
+	it('validates the target and bounds the body at 10 MiB', async () => {
 		const owner = await ownerSignIn();
 		await ensureTestR2Provider(owner);
 		await seed('note.txt', 'original');
@@ -115,12 +115,21 @@ describe('managed file text save (PUT /api/admin/files/content)', () => {
 		});
 		expect(missing.status).toBe(404);
 
+		// Past the old 1 MiB ceiling but inside the new one: saves fine
+		const twoMb = await admin(owner, '/api/admin/files/content', {
+			method: 'PUT',
+			body: { storageId: 'r2', path: 'note.txt', expectedVersion: version, content: 'x'.repeat(2 * 1024 * 1024) },
+		});
+		expect(twoMb.status).toBe(200);
+		expect(((await twoMb.json()) as any).size).toBe(2 * 1024 * 1024);
+
 		const tooLarge = await admin(owner, '/api/admin/files/content', {
 			method: 'PUT',
-			body: { storageId: 'r2', path: 'note.txt', expectedVersion: version, content: 'x'.repeat(1024 * 1024 + 1) },
+			body: { storageId: 'r2', path: 'note.txt', expectedVersion: version, content: 'x'.repeat(6 * 1024 * 1024) },
 		});
 		expect(tooLarge.status).toBe(413);
-		expect(await (await userBucket().get('mounts/r2/note.txt'))!.text()).toBe('original');
+		expect(((await tooLarge.json()) as any).code).toBe('PAYLOAD_TOO_LARGE');
+		expect(await (await userBucket().get('mounts/r2/note.txt'))!.text()).toHaveLength(2 * 1024 * 1024);
 	});
 
 	it('writes raw bytes from contentBase64 and keeps the version guard', async () => {
@@ -159,7 +168,7 @@ describe('managed file text save (PUT /api/admin/files/content)', () => {
 		expect((await put({ content: 'a', contentBase64: 'YQ==' })).status).toBe(400);
 		expect((await put({})).status).toBe(400);
 		expect((await put({ contentBase64: '***not base64***' })).status).toBe(400);
-		expect((await put({ contentBase64: btoa('x'.repeat(1024 * 1024 + 1)) })).status).toBe(413);
+		expect((await put({ contentBase64: btoa('x'.repeat(6 * 1024 * 1024)) })).status).toBe(413);
 		expect(await (await userBucket().get('mounts/r2/note.txt'))!.text()).toBe('original');
 	});
 });

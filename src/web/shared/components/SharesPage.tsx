@@ -6,8 +6,8 @@ import { ListState } from '@/components/status';
 import { Button } from '@/components/ui';
 import { IconButton } from '@/components/IconButton';
 import { Toast } from '@/components/Toast';
-import { CheckIcon, ChevronDownIcon, EditIcon, LinkIcon, ListIcon, RefreshIcon, TrashIcon } from '@/components/Icons';
-import { MenuButton } from '@/components/Menu';
+import { CheckIcon, EditIcon, LinkIcon, ListIcon, RefreshIcon, SortIcon, TrashIcon } from '@/components/Icons';
+import { Menu, MENU_WIDTH } from '@/components/Menu';
 import { sharesApi, ShareRecord } from '@/lib/shares-api';
 import { AuthRequestError } from '@/lib/auth-api';
 import { codeKeyFor } from '@/lib/errors';
@@ -54,6 +54,16 @@ export function SharesPage({ csrfToken, onSignedOut }: SharesPageProps) {
 	const [query, setQuery] = useState('');
 	type ShareSort = 'newest' | 'oldest' | 'expiring';
 	const [shareSort, setShareSort] = useState<ShareSort>('newest');
+	const [shareSortMenu, setShareSortMenu] = useState<{ x: number; y: number; from: HTMLElement | null } | null>(null);
+	const openShareSortMenu = () => {
+		const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+		const rect = trigger?.getBoundingClientRect();
+		setShareSortMenu({
+			x: rect ? Math.min(rect.left, window.innerWidth - MENU_WIDTH - 8) : window.innerWidth / 2,
+			y: rect ? rect.bottom + 4 : window.innerHeight / 2,
+			from: trigger,
+		});
+	};
 	const displayed = useMemo(() => {
 		const needle = query.trim().toLowerCase();
 		const filtered = (shares ?? []).filter(
@@ -188,37 +198,42 @@ export function SharesPage({ csrfToken, onSignedOut }: SharesPageProps) {
 					placeholder={t('shares.search')}
 					className="min-w-0 flex-1 rounded-md border border-gray-300 px-2 py-1.5 text-sm"
 				/>
-				<MenuButton
-					label={
-						<span className="inline-flex items-center gap-1">
-							{t(shareSort === 'newest' ? 'shares.sortNewest' : shareSort === 'oldest' ? 'shares.sortOldest' : 'shares.sortExpiring')}
-							<ChevronDownIcon width={14} height={14} />
-						</span>
-					}
-					menuLabel={t('shares.sort')}
-					items={[
-						{
-							id: 'sort-newest',
-							label: t('shares.sortNewest'),
-							icon: shareSort === 'newest' ? <CheckIcon width={16} height={16} /> : undefined,
-							onSelect: () => setShareSort('newest'),
-						},
-						{
-							id: 'sort-oldest',
-							label: t('shares.sortOldest'),
-							icon: shareSort === 'oldest' ? <CheckIcon width={16} height={16} /> : undefined,
-							onSelect: () => setShareSort('oldest'),
-						},
-						{
-							id: 'sort-expiring',
-							label: t('shares.sortExpiring'),
-							icon: shareSort === 'expiring' ? <CheckIcon width={16} height={16} /> : undefined,
-							onSelect: () => setShareSort('expiring'),
-						},
-					]}
-					variant="secondary"
+				<IconButton
+					label={`${t('shares.sort')}: ${t(shareSort === 'newest' ? 'shares.sortNewest' : shareSort === 'oldest' ? 'shares.sortOldest' : 'shares.sortExpiring')}`}
+					onClick={openShareSortMenu}
 					disabled={loading && shares === null}
-				/>
+					className="[--iconbtn-size:1.9rem]"
+				>
+					<SortIcon width={18} height={18} />
+				</IconButton>
+				{shareSortMenu && (
+					<Menu
+						label={t('shares.sort')}
+						items={[
+							{
+								id: 'sort-newest',
+								label: t('shares.sortNewest'),
+								icon: shareSort === 'newest' ? <CheckIcon width={16} height={16} /> : undefined,
+								onSelect: () => setShareSort('newest'),
+							},
+							{
+								id: 'sort-oldest',
+								label: t('shares.sortOldest'),
+								icon: shareSort === 'oldest' ? <CheckIcon width={16} height={16} /> : undefined,
+								onSelect: () => setShareSort('oldest'),
+							},
+							{
+								id: 'sort-expiring',
+								label: t('shares.sortExpiring'),
+								icon: shareSort === 'expiring' ? <CheckIcon width={16} height={16} /> : undefined,
+								onSelect: () => setShareSort('expiring'),
+							},
+						]}
+						position={shareSortMenu}
+						returnFocus={shareSortMenu.from}
+						onClose={() => setShareSortMenu(null)}
+					/>
+				)}
 			</div>
 
 			<ul className="space-y-2">

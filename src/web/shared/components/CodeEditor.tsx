@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
-import { Compartment, EditorState } from '@codemirror/state';
+import { Annotation, Compartment, EditorState, Transaction } from '@codemirror/state';
 import {
 	EditorView,
 	drawSelection,
@@ -27,7 +27,16 @@ export interface CodeEditorHandle {
 	/** The document with "\n" line breaks; the caller restores the file's own line ending */
 	getText: () => string;
 	focus: () => void;
+	/**
+	 * Replaces the whole document without destroying the editor (no remount, no scroll
+	 * jump, no undo entry): used when a preview pages in more bytes. Not an edit, so it
+	 * never marks the document dirty.
+	 */
+	replaceText: (text: string) => void;
 }
+
+// Marks transactions that stream preview bytes in, so the dirty tracker ignores them.
+const appendAnnotation = Annotation.define<boolean>();
 
 interface CodeEditorProps {
 	text: string;
@@ -72,6 +81,14 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
 	useImperativeHandle(ref, () => ({
 		getText: () => view.current?.state.doc.toString() ?? '',
 		focus: () => view.current?.focus(),
+		replaceText: (text: string) => {
+			const current = view.current;
+			if (!current) return;
+			current.dispatch({
+				changes: { from: 0, to: current.state.doc.length, insert: text },
+				annotations: [appendAnnotation.of(true), Transaction.addToHistory.of(false)],
+			});
+		},
 	}));
 
 	useEffect(() => {
@@ -114,7 +131,9 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
 					c.indent.of(indentUnit.of(indent)),
 					EditorView.contentAttributes.of({ 'aria-label': label }),
 					EditorView.updateListener.of((update) => {
-						if (update.docChanged) callbacks.current.onDirty(true);
+						if (update.docChanged && !update.transactions.some((tr) => tr.annotation(appendAnnotation))) {
+							callbacks.current.onDirty(true);
+						}
 						if (update.selectionSet || update.docChanged) {
 							const head = update.state.selection.main.head;
 							const line = update.state.doc.lineAt(head);

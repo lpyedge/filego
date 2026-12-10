@@ -5,16 +5,17 @@ import { DragGhost, GHOST_SIZE, configureGhost } from '@/components/file-manager
 import { PromptDialog } from '@/components/PromptDialog';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { MoveCopyDialog } from '@/components/MoveCopyDialog';
-import { Menu, MenuButton, type MenuItem } from '@/components/Menu';
+import { Menu, MenuButton, MENU_WIDTH, type MenuItem } from '@/components/Menu';
 import { Toast } from '@/components/Toast';
 import { previewKindFor, type PreviewKind } from '@/lib/file-kind';
 
 // The viewer and its editor are a separate chunk: they load when a file is first opened
 const FilePreviewModal = lazy(() => import('@/components/FilePreviewModal').then((m) => ({ default: m.FilePreviewModal })));
 import {
+	ArrowDownIcon,
+	ArrowUpIcon,
 	CheckIcon,
 	CopyIcon,
-	ChevronDownIcon,
 	DownloadIcon,
 	FileIcon,
 	FolderIcon,
@@ -23,6 +24,7 @@ import {
 	PlusIcon,
 	RefreshIcon,
 	RenameIcon,
+	SortIcon,
 	TrashIcon,
 	UploadCloudIcon,
 } from '@/components/Icons';
@@ -550,7 +552,13 @@ export function FileManager({
 			void reload(storageId, path);
 		}
 	}, [transferActive, atLocations, storageId, path, reload]);
-	const doMoveCopy = async (destStorageId: string, destDir: string, name: string | null, overwrite: boolean, move: boolean): Promise<void> => {
+	const doMoveCopy = async (
+		destStorageId: string,
+		destDir: string,
+		name: string | null,
+		overwrite: boolean,
+		move: boolean,
+	): Promise<void> => {
 		if (!moveCopy || transferActive) return;
 		const { entries } = moveCopy;
 		const kind = move ? 'move' : 'copy';
@@ -649,8 +657,19 @@ export function FileManager({
 		[t],
 	);
 
-	// The one listing-order control: one button, one menu. Keys pick the field, the last
-	// two flip the direction; the active choice carries the check so nothing needs a second row.
+	// Two icon buttons, one menu: the sort glyph opens the field picker (the active
+	// field carries the check), the arrow flips the direction in place. Tooltips
+	// always name the current state, so nothing needs a second row of controls.
+	const [sortMenu, setSortMenu] = useState<{ x: number; y: number; from: HTMLElement | null } | null>(null);
+	const openSortMenu = () => {
+		const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+		const rect = trigger?.getBoundingClientRect();
+		setSortMenu({
+			x: rect ? Math.min(rect.left, window.innerWidth - MENU_WIDTH - 8) : window.innerWidth / 2,
+			y: rect ? rect.bottom + 4 : window.innerHeight / 2,
+			from: trigger,
+		});
+	};
 	const sortKeyLabel = sortKey === 'name' ? t('myfiles.sortName') : sortKey === 'size' ? t('myfiles.sortSize') : t('myfiles.sortModified');
 	const sortItems = useCallback(
 		(): MenuItem[] => [
@@ -672,20 +691,8 @@ export function FileManager({
 				icon: sortKey === 'modified' ? <CheckIcon width={16} height={16} /> : undefined,
 				onSelect: () => setSortKey('modified'),
 			},
-			{
-				id: 'sort-asc',
-				label: t('myfiles.sortAsc'),
-				icon: sortDir === 'asc' ? <CheckIcon width={16} height={16} /> : undefined,
-				onSelect: () => setSortDir('asc'),
-			},
-			{
-				id: 'sort-desc',
-				label: t('myfiles.sortDesc'),
-				icon: sortDir === 'desc' ? <CheckIcon width={16} height={16} /> : undefined,
-				onSelect: () => setSortDir('desc'),
-			},
 		],
-		[t, sortKey, sortDir],
+		[t, sortKey],
 	);
 
 	const buildItems = useCallback(
@@ -1150,18 +1157,31 @@ export function FileManager({
 							placeholder={t('myfiles.search')}
 							className="min-w-0 flex-1 rounded-md border border-gray-300 px-2 py-1.5 text-sm"
 						/>
-						<MenuButton
-							label={
-								<span className="inline-flex items-center gap-1">
-									{sortKeyLabel}
-									<ChevronDownIcon width={14} height={14} />
-								</span>
-							}
-							menuLabel={t('myfiles.sort')}
-							items={sortItems()}
-							variant="secondary"
+						<IconButton
+							label={`${t('myfiles.sort')}: ${sortKeyLabel}`}
+							onClick={openSortMenu}
 							disabled={busy || loading}
-						/>
+							className="[--iconbtn-size:1.9rem]"
+						>
+							<SortIcon width={18} height={18} />
+						</IconButton>
+						<IconButton
+							label={t(sortDir === 'asc' ? 'myfiles.sortAsc' : 'myfiles.sortDesc')}
+							onClick={() => setSortDir((dir) => (dir === 'asc' ? 'desc' : 'asc'))}
+							disabled={busy || loading}
+							className="[--iconbtn-size:1.9rem]"
+						>
+							{sortDir === 'asc' ? <ArrowUpIcon width={18} height={18} /> : <ArrowDownIcon width={18} height={18} />}
+						</IconButton>
+						{sortMenu && (
+							<Menu
+								label={t('myfiles.sort')}
+								items={sortItems()}
+								position={sortMenu}
+								returnFocus={sortMenu.from}
+								onClose={() => setSortMenu(null)}
+							/>
+						)}
 						{writable && (
 							<>
 								<input type="file" multiple ref={uploadRef} className="hidden" onChange={(event) => void upload(event.target.files)} />

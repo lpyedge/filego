@@ -19,8 +19,13 @@ export const LIMITS = {
 	maxSmallFileBytes: 20 * MiB,
 	// Total body of one regular upload request (files and text items together)
 	maxUploadRequestBytes: 64 * MiB,
-	// One text item, in UTF-8 bytes
-	maxTextBytes: 1 * MiB,
+	// One text item, in UTF-8 bytes. Also the ceiling for opening a text file in the
+	// web preview/editor and for one version-guarded text save (PUT /api/admin/files/content):
+	// beyond it the file is download-only. A single PUT must stay an order of magnitude
+	// below proxy and Worker request ceilings, and a multi-megabyte document is already
+	// past what the browser editor handles smoothly. Keep the frontend's
+	// TEXT_VIEW_LIMIT_BYTES in step with this number.
+	maxTextBytes: 5 * MiB,
 	// File name, in UTF-8 bytes
 	maxFilenameBytes: 255,
 	// One multipart part

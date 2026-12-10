@@ -131,6 +131,14 @@ export default function PortalApp() {
 		if (next !== 'files') writePortalPath(portalPath(next));
 		else writePortalPath('/portal/files');
 	}, []);
+	// The header My Files button is a home button: it drops any deep link and
+	// shows the locations root (a remount), instead of staying in the open folder
+	// while the address bar already claims /portal/files.
+	const navigateHome = useCallback(() => {
+		setView('files');
+		setFilesEntry((current) => ({ path: '', key: current.key + 1 }));
+		writePortalPath('/portal/files');
+	}, []);
 	const handleFilesNavigate = useCallback((storageId: string | null, path: string) => {
 		if (storageId === null) {
 			writePortalPath('/portal/files');
@@ -400,7 +408,7 @@ export default function PortalApp() {
 
 	const icons = (
 		<>
-			<IconButton label={t('myfiles.title')} onClick={() => navigateView('files')}>
+			<IconButton label={t('myfiles.title')} onClick={() => navigateHome()}>
 				<FolderIcon />
 			</IconButton>
 			<IconButton label={t('nav.providers')} onClick={() => navigateView('providers')}>

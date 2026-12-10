@@ -18,7 +18,7 @@ FileGo 的瀏覽器介面與 Worker 共用同一個來源。所有 API 路由都
 - **只用 HTTPS，本地開發除外。** 非本地的 `http://` 一律回 `301` 到同樣的 `https://`，並帶 `Strict-Transport-Security`（`max-age=31536000; includeSubDomains`）；`http://localhost`（開發伺服器、測試）不受影響。Node／Docker 預設以自簽憑證只提供 HTTPS（見 [DEPLOYMENT.zh-Hant.md](../DEPLOYMENT.zh-Hant.md#5-docker-與-compose)）；Cloudflare 側由平台提供 HTTPS。
 - **Owner Cookie 與 CSRF**：已登入請求使用 `__Host-filego_owner` Cookie。透過該 Cookie 改變狀態的路由，還要求相符的 `Origin` 與 `X-FileGo-CSRF` 標頭；其值來自 `GET /api/auth/session`。
 - **近期重新驗證**：敏感的安全變更需要 5 分鐘內以密碼、驗證器代碼或 Passkey 重新驗證；否則回應 `403 REAUTH_REQUIRED`。
-- **請求限制**：JSON 主體最多 256 KiB，但 multipart 完成清單可容納 10,000 個 ETag（4 MiB），管理檔案儲存（`PUT /api/admin/files/content`）的內容上限為 1 MiB 檔案位元組（base64 主體在傳輸上約大三分之一）。複製／移動的續傳 JSON 主體亦可使用 4 MiB。編號上傳分段不得超過 20 MiB 或宣告的檔案大小（取較小者）。分段會依實際收到的位元組檢查，包含沒有 `Content-Length` 的請求。
+- **請求限制**：JSON 主體最多 256 KiB，但 multipart 完成清單可容納 10,000 個 ETag（4 MiB），管理檔案儲存（`PUT /api/admin/files/content`）的內容上限為 5 MiB 檔案位元組（base64 主體在傳輸上約大三分之一）。複製／移動的續傳 JSON 主體亦可使用 4 MiB。編號上傳分段不得超過 20 MiB 或宣告的檔案大小（取較小者）。分段會依實際收到的位元組檢查，包含沒有 `Content-Length` 的請求。
 - **狀態碼**：`400` 格式錯誤或狀態輸入無效 · `401` 未登入或憑證無效 · `403` 權限、CSRF、Origin、重新驗證或唯讀儲存 · `404` 找不到，或已過期／撤銷（兩者同一答案，避免列舉存在性） · `409` 狀態或 CAS 衝突 · `413` 超過限制 · `429` 限流或鎖定 · `500` 內部錯誤 · `501` 儲存不支援該能力 · `503` 儲存已設定但無法使用。
 
 ## 錯誤代碼
@@ -76,7 +76,7 @@ FileGo 的瀏覽器介面與 Worker 共用同一個來源。所有 API 路由都
 | `FILE_TOO_LARGE` | 413 | 一般上傳超過小檔限制 |
 | `TOO_MANY_FILES` | 413 | 一個上傳 Session 超過 100 個檔案 |
 | `SESSION_QUOTA_EXCEEDED` | 413 | 超過 200 GiB 的上傳 Session 總量 |
-| `TEXT_TOO_LARGE` | 413 | 文字項目超過 1 MiB |
+| `TEXT_TOO_LARGE` | 413 | 文字項目超過 5 MiB |
 | `DIRECTORY_TOO_LARGE` | 413 | 遞迴刪除或批次超過每請求項目上限 |
 | `AUTH_TEMPORARILY_LOCKED` | 429 | 連續失敗後該方式暫停，附 `Retry-After` |
 | `RATE_LIMITED` | 429 | 用戶端或共用取件額度超過限流，附 `Retry-After` |
@@ -168,7 +168,7 @@ FileGo 的瀏覽器介面與 Worker 共用同一個來源。所有 API 路由都
 | 25a | GET | `/api/admin/files/stat?storageId=&path=` | Owner cookie | Implemented | 回 `{entry}`；不存在時為 `null`，供傳輸前檢查。 |
 | 27 | GET | `/api/admin/files/content?storageId=&path=&disposition=` | Owner Cookie | Implemented | 串流一個檔案；`HEAD` 回傳相同標頭但沒有主體。單一 `Range` 會以真正的 `206` 與 `Content-Range` 回應；無法滿足的範圍是 `416` 並帶 `Content-Range: bytes */size`；多範圍或未知標頭會被忽略，以 `200` 提供完整內容（絕不假造 `206`）。`If-Range` 只在該確切版本提供範圍。`disposition=inline` 只對預覽允許清單生效（PNG／JPEG／GIF／WebP／AVIF、音訊、影片、PDF、純文字），並帶 `Content-Security-Policy: sandbox`；SVG、HTML 及其他一律以下載附件提供。 |
 | 26a | HEAD | `/api/admin/files/content?storageId=&path=` | Owner Cookie | Implemented | 與 GET 相同授權及標頭，不含主體。 |
-| 28 | PUT | `/api/admin/files/content` | Owner Cookie + CSRF | Implemented | `{storageId, path, expectedVersion, content}` 在檔案仍是該確切 `expectedVersion` 時覆寫一個檔案（CAS 經 `onlyIf`）；回傳 `{version, size}`。`content`（UTF-8 文字）與 `contentBase64`（原始位元組，供瀏覽器自行以 GBK、Shift_JIS、UTF-16 等編碼的文字使用；base64 無效回 `400`）須擇一提供。寫入的位元組上限 1 MiB（超過回 `413 PAYLOAD_TOO_LARGE`）；版本過期回 `409 FILE_VERSION_CHANGED` 且不改變任何東西。不支援條件寫入的儲存回 `501 CAPABILITY_NOT_SUPPORTED`。 |
+| 28 | PUT | `/api/admin/files/content` | Owner Cookie + CSRF | Implemented | `{storageId, path, expectedVersion, content}` 在檔案仍是該確切 `expectedVersion` 時覆寫一個檔案（CAS 經 `onlyIf`）；回傳 `{version, size}`。`content`（UTF-8 文字）與 `contentBase64`（原始位元組，供瀏覽器自行以 GBK、Shift_JIS、UTF-16 等編碼的文字使用；base64 無效回 `400`）須擇一提供。寫入的位元組上限 5 MiB（超過回 `413 PAYLOAD_TOO_LARGE`）；版本過期回 `409 FILE_VERSION_CHANGED` 且不改變任何東西。不支援條件寫入的儲存回 `501 CAPABILITY_NOT_SUPPORTED`。 |
 | 29 | POST | `/api/admin/files/mkdir` | Owner Cookie + CSRF | Implemented | `{storageId, path}` 建立一個目錄（零位元組標記）。已有同路徑檔案時回 `409 PATH_CONFLICT`；目錄已存在則接受。 |
 | 30 | POST | `/api/admin/files/delete` | Owner Cookie + CSRF | Implemented | `{storageId, path, expectedVersion?, expectedKind?, recursive?}`。有給 `expectedVersion` 時，只在檔案仍是該版本時刪除。目錄必須為空，除非 `recursive` 為 true；遞迴刪除有上限（1,000 項），超過時在刪除任何東西前拒絕。根目錄不能刪除。 |
 | 31 | POST | `/api/admin/files/copy` | Owner Cookie + CSRF | Implemented | 含 `{storageId, targetStorageId, source, target, expectedVersion?, operationId?, cursor?, abort?, overwrite?, sourceFingerprint?, targetFingerprint?}` 時在伺服器串流；`202` 回傳 `state:continue`、`operationId` 與已簽章 `cursor`，以相同路徑、ID 及游標重送；`200` 回 `done` 或 `cancelled`。有效游標搭配 `abort:true` 中止未完成 multipart。未提供 `targetStorageId` 時使用同一儲存。 |

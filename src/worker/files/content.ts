@@ -210,7 +210,7 @@ export async function handleSaveFileContent(request: Request, env: Env): Promise
 		throw new ApiError(400, 'INVALID_REQUEST', 'Send either text content or base64 content');
 	}
 	if ((typeof content === 'string' ? utf8ByteLength(content) : content.length) > LIMITS.maxTextBytes) {
-		throw new ApiError(413, 'PAYLOAD_TOO_LARGE', 'Text is larger than the 1 MiB limit');
+		throw new ApiError(413, 'PAYLOAD_TOO_LARGE', `Text is larger than the ${LIMITS.maxTextBytes / 1024 / 1024} MiB limit`);
 	}
 	const saved = await driverOf(resolved).saveText(path, body.expectedVersion, content);
 	return json({ version: saved.etag, size: saved.size }, 200, { 'Cache-Control': 'no-store' });

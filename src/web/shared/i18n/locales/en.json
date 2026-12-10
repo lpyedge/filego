@@ -149,7 +149,7 @@
 	"myfiles.open": "My files",
 	"myfiles.openItem": "Open",
 	"myfiles.preview": "Preview",
-	"myfiles.previewTooLarge": "This file is too large to edit.",
+	"myfiles.previewTooLarge": "Over the {limit} online limit: download the file to view or edit it.",
 	"myfiles.providerAdd": "Add provider",
 	"myfiles.providerSectionBasic": "Basic info",
 	"myfiles.providerSectionConnection": "Connection",
@@ -530,7 +530,6 @@
 	"myfiles.indentLabel": "Indent",
 	"myfiles.indentSpaces": "{n} spaces",
 	"myfiles.cursorPos": "Ln {line}, Col {col}",
-	"myfiles.truncated": "Showing the first {size}. This view is read-only.",
 	"myfiles.unmappable": "Cannot save as {encoding}: {char} does not exist in it. Choose UTF-8 or remove the character.",
 	"myfiles.openAsHex": "View as hex",
 	"myfiles.openAsText": "View as text",
@@ -575,5 +574,6 @@
 	"share.titleLabel": "Share note (optional)",
 	"share.titlePlaceholder": "e.g. Trip photos for family",
 	"retrieve.showMore": "Show full text",
-	"retrieve.showLess": "Show less"
+	"retrieve.showLess": "Show less",
+	"myfiles.loadedOf": "Loaded {loaded} of {total}"
 }

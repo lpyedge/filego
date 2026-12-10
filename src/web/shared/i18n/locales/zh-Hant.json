@@ -149,7 +149,7 @@
 	"myfiles.open": "我的檔案",
 	"myfiles.openItem": "開啟",
 	"myfiles.preview": "預覽",
-	"myfiles.previewTooLarge": "此檔案過大，無法編輯。",
+	"myfiles.previewTooLarge": "超過線上上限（{limit}），請下載後再查看或編輯。",
 	"myfiles.providerAdd": "新增提供者",
 	"myfiles.providerSectionBasic": "基本資料",
 	"myfiles.providerSectionConnection": "連線",
@@ -530,7 +530,6 @@
 	"myfiles.indentLabel": "縮排",
 	"myfiles.indentSpaces": "{n} 個空格",
 	"myfiles.cursorPos": "第 {line} 行，第 {col} 欄",
-	"myfiles.truncated": "僅顯示前 {size}，此檢視為唯讀。",
 	"myfiles.unmappable": "無法以 {encoding} 儲存：沒有 {char} 這個字元。請改用 UTF-8 或移除該字元。",
 	"myfiles.openAsHex": "以十六進位檢視",
 	"myfiles.openAsText": "以文字檢視",
@@ -575,5 +574,6 @@
 	"share.titleLabel": "分享備註（選填）",
 	"share.titlePlaceholder": "例如：給家人的旅行照片",
 	"retrieve.showMore": "顯示全文",
-	"retrieve.showLess": "收起"
+	"retrieve.showLess": "收起",
+	"myfiles.loadedOf": "已載入 {loaded}，共 {total}"
 }
