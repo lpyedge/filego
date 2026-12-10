@@ -6,7 +6,7 @@
 
 Three ways, none of which asks you to generate or type a secret. The first Owner password is generated once and kept privately (`auth/initial-owner-password.txt` in the R2 bucket, or in the Docker data volume); sign in at `/portal/`, change it in Security settings, and the stored copy is removed.
 
-**Cloudflare, no build (TapDeploy, recommended).** [![Deploy with TapDeploy](https://raw.githubusercontent.com/lpyedge/TapDeploy/master/src/web/public/button.svg)](https://tapdeploy.27070.com/?config=https%3A%2F%2Fraw.githubusercontent.com%2Flpyedge%2FFileGo%2Fmain%2Fscripts%2Ftapdeploy.config.json) [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/lpyedge/FileGo)
+[![Deploy with TapDeploy](https://raw.githubusercontent.com/lpyedge/TapDeploy/master/src/web/public/button.svg)](https://tapdeploy.27070.com/?config=https%3A%2F%2Fraw.githubusercontent.com%2Flpyedge%2FFileGo%2Fmain%2Fscripts%2Ftapdeploy.config.json) [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/lpyedge/FileGo)
 
 TapDeploy installs the latest prebuilt release (one Worker, one private R2 bucket `filego`) from your browser. Under **Additional resources (optional)** you may also tick any number of your account's existing R2 buckets (yours, or another service's): they are only bound to FileGo, never created or changed, and appear in Providers to manage as files. You may type an Owner password (at least 8 characters, letters and digits) or leave it empty and read the generated one from the bucket. Upgrade: press the button again and choose **Upgrade existing**.
 

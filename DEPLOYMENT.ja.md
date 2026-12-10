@@ -6,7 +6,7 @@
 
 3 通りの方法があり、いずれもシークレットの生成や入力は不要です。最初のオーナーパスワードは一度だけ自動生成され、非公開で保管されます（R2 バケットの `auth/initial-owner-password.txt`、または Docker のデータボリューム）。`/portal/` でサインインし、セキュリティ設定で変更すると、保管されたコピーは削除されます。
 
-**Cloudflare・ビルド不要（TapDeploy、推奨）。** [![Deploy with TapDeploy](https://raw.githubusercontent.com/lpyedge/TapDeploy/master/src/web/public/button.svg)](https://tapdeploy.27070.com/?config=https%3A%2F%2Fraw.githubusercontent.com%2Flpyedge%2FFileGo%2Fmain%2Fscripts%2Ftapdeploy.config.json) [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/lpyedge/FileGo)
+ [![Deploy with TapDeploy](https://raw.githubusercontent.com/lpyedge/TapDeploy/master/src/web/public/button.svg)](https://tapdeploy.27070.com/?config=https%3A%2F%2Fraw.githubusercontent.com%2Flpyedge%2FFileGo%2Fmain%2Fscripts%2Ftapdeploy.config.json) [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/lpyedge/FileGo)
 
 TapDeploy はブラウザから最新のビルド済みリリース（Worker 1 つと非公開 R2 バケット `filego`）をインストールします。「追加リソース（任意）」では、アカウント内の既存の R2 バケット（自分のもの、または他サービスのもの）を任意の数だけ選べます。FileGo にバインドされるだけで作成も変更もされず、Providers でファイル管理の対象として現れます。オーナーパスワード（8 文字以上、英字と数字を含む）を入力するか、空欄にして生成されたものをバケットから読み取ります。アップグレードは、もう一度ボタンを押して**既存をアップグレード**を選びます。
 

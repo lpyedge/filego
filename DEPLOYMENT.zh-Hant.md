@@ -6,7 +6,7 @@
 
 三種方式，都不需要你自行產生或輸入密鑰。初始擁有者密碼會自動產生一次並私密保存（R2 儲存桶中的 `auth/initial-owner-password.txt`，或 Docker 資料卷）；於 `/portal/` 登入後在安全設定中變更，保存的副本隨即移除。
 
-**Cloudflare 免建置（TapDeploy，建議）。** [![Deploy with TapDeploy](https://raw.githubusercontent.com/lpyedge/TapDeploy/master/src/web/public/button.svg)](https://tapdeploy.27070.com/?config=https%3A%2F%2Fraw.githubusercontent.com%2Flpyedge%2FFileGo%2Fmain%2Fscripts%2Ftapdeploy.config.json) [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/lpyedge/FileGo)
+ [![Deploy with TapDeploy](https://raw.githubusercontent.com/lpyedge/TapDeploy/master/src/web/public/button.svg)](https://tapdeploy.27070.com/?config=https%3A%2F%2Fraw.githubusercontent.com%2Flpyedge%2FFileGo%2Fmain%2Fscripts%2Ftapdeploy.config.json) [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/lpyedge/FileGo)
 
 TapDeploy 於瀏覽器內安裝最新預建版本（一個 Worker 加一個私有 R2 儲存桶 `filego`）。在「附加資源（可選）」中，還可勾選帳號內任意數量既有的 R2 儲存桶（你自己的或其他服務的）：它們只會綁定到 FileGo，不會被建立或更動，並出現在「提供者」中作為檔案管理對象。可自行輸入擁有者密碼（至少 8 個字元，含字母與數字），或留空，再從儲存桶讀取自動產生的密碼。升級：再次按下按鈕並選擇**升級現有安裝**。
 
