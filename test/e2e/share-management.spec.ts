@@ -159,6 +159,27 @@ test('share search explains its loaded scope in each language', async ({ page, r
 	}
 });
 
+test('mobile share bubble opens and closes in each language', async ({ page, request }, testInfo) => {
+	await page.setViewportSize({ width: 320, height: 800 });
+	await signIn(page, request);
+	for (const [language, open, close, label] of [
+		['en', 'Open share window (0 added)', 'Collapse share window', 'Share'],
+		['ja', '共有ウィンドウを開く（0 件追加済み）', '共有ウィンドウを閉じる', '共有'],
+		['zh', '展開分享視窗（已加入 0 項）', '收起分享視窗', '分享'],
+	] as const) {
+		await page.goto(`/portal/files?lang=${language}`);
+		const bubble = page.getByRole('button', { name: open });
+		await expect(bubble).toBeVisible();
+		await expect(bubble).toContainText(label);
+		expect(await noHorizontalScroll(page)).toBe(true);
+		await page.screenshot({ path: testInfo.outputPath(`bubble-${language}-320.png`), fullPage: true });
+		await bubble.click();
+		await expect(page.getByRole('button', { name: close })).toBeVisible();
+		await page.getByRole('button', { name: close }).click();
+		await expect(bubble).toBeVisible();
+	}
+});
+
 test('an empty list says so', async ({ page, request }) => {
 	await signIn(page, request);
 	await page.getByRole('button', { name: 'Share records' }).click();

@@ -303,6 +303,7 @@
 	"myfiles.root": "Home",
 	"myfiles.save": "Save",
 	"myfiles.saved": "Saved.",
+	"myfiles.searchShort": "Search",
 	"myfiles.search": "Search this folder",
 	"myfiles.selectAll": "Select all",
 	"myfiles.selectItem": "Select {name}",

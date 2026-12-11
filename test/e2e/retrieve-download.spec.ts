@@ -127,3 +127,30 @@ test('a 1024-byte file is shown as 1 KiB', async ({ page, request }) => {
 	await expect(page.getByText(/^1 KiB · /)).toBeVisible();
 	await expect(page.getByText(/\bKB\b/)).toHaveCount(0);
 });
+
+test('short multiline text and retrieval code remain readable at common widths', async ({ page, request }, testInfo) => {
+	const content = Array.from({ length: 12 }, (_, index) => `Line ${index + 1}`).join('\n');
+	const chest = await createChest(request, [{ content, filename: 'notes.txt' }]);
+	for (const language of ['en', 'ja', 'zh']) {
+		await page.goto(`/retrieve/?lang=${language}#${chest.code}`);
+		const preview = page.locator('pre').filter({ hasText: content });
+		await expect(preview).toBeVisible();
+		await expect(page.locator('code').filter({ hasText: chest.code })).toBeVisible();
+		for (const width of [320, 375, 390, 768, 1024, 1440]) {
+			await page.setViewportSize({ width, height: 900 });
+			const sizes = await preview.evaluate((element) => ({
+				height: (element as any).clientHeight,
+				scrollHeight: (element as any).scrollHeight,
+			}));
+			expect(sizes.height, `${language} text at ${width}px`).toBe(sizes.scrollHeight);
+			expect(
+				await page.evaluate(
+					() => (globalThis as any).document.documentElement.scrollWidth <= (globalThis as any).document.documentElement.clientWidth,
+				),
+			).toBe(true);
+			if ([320, 768, 1440].includes(width)) {
+				await page.screenshot({ path: testInfo.outputPath(`retrieve-${language}-${width}.png`), fullPage: true });
+			}
+		}
+	}
+});

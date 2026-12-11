@@ -1154,7 +1154,8 @@ export function FileManager({
 							type="search"
 							value={search}
 							onChange={(event) => setSearch(event.target.value)}
-							placeholder={t('myfiles.search')}
+							aria-label={t('myfiles.search')}
+							placeholder={t('myfiles.searchShort')}
 							className="min-w-0 flex-1 rounded-md border border-gray-300 px-2 py-1.5 text-sm"
 						/>
 						<IconButton
