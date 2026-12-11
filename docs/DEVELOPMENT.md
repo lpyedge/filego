@@ -65,7 +65,7 @@ npm run dev             # Vite dev server; /api is proxied to :8787
 | `npx playwright test -c playwright.live.config.ts` | Browser tests in `test/e2e/live` against an existing instance (`LIVE_URL`, `LIVE_PASSWORD`); keeps that instance's data, not part of CI. |
 | `npm test` | Unit + Worker + contracts + scripts + server. Does **not** include Playwright. |
 | `npm run audit:high` | `npm audit` failing on high/critical. |
-| `scripts/test-ci.sh` | Runs the CI steps below locally, in order, and stops at the first failure. |
+| `scripts/test-ci.sh` | Runs the CI checks plus Playwright locally and stops at the first failure. |
 | `scripts/node-smoke.mjs` | Smoke test against a running Node server (`FILEGO_SMOKE_PASSWORD=… node scripts/node-smoke.mjs [baseUrl]`); see the header of the file. |
 
 ## Local storage and state
@@ -142,7 +142,7 @@ The `security` job runs `npm run audit:high`, an informational full audit, and d
 
 Other workflows:
 
-- `release.yml` — on a successful `main` CI push, a `v*` tag or manual dispatch, builds `dist/releases/filego-tapdeploy.zip` and publishes it as a GitHub release. The TapDeploy config points at `releases/latest/download/filego-tapdeploy.zip`.
+- `release.yml` — on manual dispatch, builds `dist/releases/filego-tapdeploy.zip`, publishes it as a GitHub release and publishes the Docker image. The TapDeploy config points at `releases/latest/download/filego-tapdeploy.zip`.
 
 ## Documentation contracts
 

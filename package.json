@@ -22,7 +22,7 @@
 		"cf-typegen": "wrangler types",
 		"lint": "eslint .",
 		"lint:fix": "eslint . --fix",
-		"package": "sh scripts/package.sh",
+		"package": "bash scripts/package.sh",
 		"format": "prettier --write .",
 		"format:check": "prettier --check .",
 		"test:e2e": "playwright test",

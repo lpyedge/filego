@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# Runs the same steps as .github/workflows/ci.yml, in the same order, and stops at the first failure.
+# Runs the CI checks plus local Playwright E2E, and stops at the first failure.
 # Usage: ./scripts/test-ci.sh            (uses the installed Chromium from PLAYWRIGHT_CHROMIUM_PATH if set)
 set -euo pipefail
 

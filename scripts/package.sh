@@ -5,7 +5,7 @@
 #
 #   1. wipe dist/app/ and npm run build -> dist/app/ (the static frontend the Worker serves)
 #   2. stage wrangler.jsonc + package.json + package-lock.json + LICENSE +
-#      src/worker/** + dist/** (release artifacts excluded) with normalized
+#      src/worker/** + src/shared/** + dist/** (release artifacts excluded) with normalized
 #      mtimes/permissions, then zip sorted -> dist/releases/<name>-<version>.zip
 #
 # Unzip anywhere, then `npm ci && wrangler deploy`. The layout inside the zip
@@ -44,8 +44,8 @@ for file in wrangler.jsonc package.json package-lock.json LICENSE; do
 	[ -f "${file}" ] || { echo "package.sh needs ./${file}: build it first." >&2; exit 1; }
 	cp --parents "${file}" "${STAGE}/"
 done
-# The Worker source wrangler bundles at deploy time.
-cp --parents -r src/worker "${STAGE}/"
+# The Worker and its shared source that wrangler bundles at deploy time.
+cp --parents -r src/worker src/shared "${STAGE}/"
 # The built frontend the Worker serves; release artifacts of a previous run excluded.
 find dist -type f ! -name '*.zip' -exec cp --parents -t "${STAGE}" {} +
 
