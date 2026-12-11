@@ -4,6 +4,7 @@ import { HelpTip } from '@/components/HelpTip';
 import { Button, fieldInputClass, fieldLabelClass } from '@/components/ui';
 import { useI18n } from '@/i18n/I18nProvider';
 import { LocalDirBrowser, R2DirBrowser } from './DirBrowsers';
+import { useProviderShareConfirmation } from './ProviderShareConfirmation';
 
 type AccessChoice = 'ro' | 'rw';
 type PathStyle = 'auto' | 'path' | 'virtual';
@@ -59,6 +60,7 @@ export function ProviderForm({
 	onError: (message: string | null) => void;
 }) {
 	const { t } = useI18n();
+	const shareConfirmation = useProviderShareConfirmation();
 	const [type, setType] = useState(runtime === 'node' ? 'local' : 'r2');
 	const [revision, setRevision] = useState<number | undefined>();
 	const [fields, setFields] = useState<Record<string, string>>({});
@@ -165,21 +167,23 @@ export function ProviderForm({
 		return body;
 	};
 
-	const submit = async () => {
+	const submit = async (decision?: { shareDecision: 'keep' | 'revoke'; shareIds: string[] }) => {
 		onError(null);
 		setBusy(true);
 		try {
 			if (editingId === null) {
 				const id = deriveProviderId(fields.name ?? '', type, existingIds);
-				await filesApi.createProvider(csrfToken, { ...buildBody(id), id });
+				await filesApi.createProvider(csrfToken, { ...buildBody(id), id, ...decision });
 			} else {
 				const body = buildBody(editingId);
+				Object.assign(body, decision);
 				// Leave the access untouched when it was never changed.
 				if (!accessTouched) delete body.readOnly;
 				await filesApi.updateProvider(csrfToken, editingId, body);
 			}
 			await onDone();
 		} catch (error) {
+			if (shareConfirmation.handle(error, (choice) => void submit(choice))) return;
 			onError(
 				error instanceof FilesRequestError
 					? `${editingId === null ? t('myfiles.providerCreateFailed') : t('myfiles.providerUpdateFailed')} (${error.code})${error.detail ? `: ${error.detail}` : ''}`
@@ -499,6 +503,7 @@ export function ProviderForm({
 					onClose={() => setBrowseOpen(false)}
 				/>
 			)}
+			{shareConfirmation.dialog}
 		</div>
 	);
 }

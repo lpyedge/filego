@@ -5,6 +5,7 @@ import { filesApi, rcApi, FilesRequestError, type StorageInfo } from '@/lib/file
 import { authApi } from '@/lib/auth-api';
 import { downloadTextFile } from '@/lib/download';
 import { useI18n } from '@/i18n/I18nProvider';
+import { useProviderShareConfirmation } from './ProviderShareConfirmation';
 
 // Edit dialog for an rclone provider (was disabled). Lightweight fields (name /
 // root / access) save via the provider API; auth import/export uses the
@@ -26,6 +27,7 @@ export function RcloneEditDialog({
 	onError: (message: string | null) => void;
 }) {
 	const { t } = useI18n();
+	const shareConfirmation = useProviderShareConfirmation();
 	const [name, setName] = useState(storage.name);
 	const [root, setRoot] = useState(storage.root ?? '');
 	const [readOnly, setReadOnly] = useState(storage.readOnly);
@@ -54,7 +56,7 @@ export function RcloneEditDialog({
 		}
 	};
 
-	const save = async () => {
+	const save = async (decision?: { shareDecision: 'keep' | 'revoke'; shareIds: string[] }) => {
 		onError(null);
 		setBusy(true);
 		try {
@@ -63,9 +65,11 @@ export function RcloneEditDialog({
 				root: root.trim().replace(/^\/+/, '').replace(/\/+$/, ''),
 				readOnly,
 				...(revision !== undefined ? { expectedRevision: revision } : {}),
+				...decision,
 			});
 			await onDone();
-		} catch {
+		} catch (error) {
+			if (shareConfirmation.handle(error, (choice) => void save(choice))) return;
 			onError(t('myfiles.providerUpdateFailed'));
 		} finally {
 			setBusy(false);
@@ -92,7 +96,7 @@ export function RcloneEditDialog({
 		}
 	};
 
-	const doImportConf = async () => {
+	const doImportConf = async (decision?: { shareDecision: 'keep' | 'revoke'; shareIds: string[] }) => {
 		setConfError(null);
 		setConfOk(null);
 		if (!confText.trim()) return;
@@ -104,10 +108,12 @@ export function RcloneEditDialog({
 				root: root.trim().replace(/^\/+/, '').replace(/\/+$/, ''),
 				readOnly,
 				storageId: storage.id,
+				...decision,
 			});
 			setConfText('');
 			await onDone();
 		} catch (e) {
+			if (shareConfirmation.handle(e, (choice) => void doImportConf(choice))) return;
 			if (e instanceof FilesRequestError && e.code === 'REAUTH_REQUIRED') {
 				setPendingReauth(() => doImportConf);
 				setConfError(`(${e.code})`);
@@ -231,6 +237,7 @@ export function RcloneEditDialog({
 						<p className="text-xs text-gray-500">{t('myfiles.confExportWarning')}</p>
 					</div>
 				</details>
+				{shareConfirmation.dialog}
 			</div>
 		</Dialog>
 	);

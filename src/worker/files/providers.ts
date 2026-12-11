@@ -6,6 +6,7 @@ import { normaliseRoot, validateProviderEntry } from '../storage/provider-entry'
 import { extraBucket, extraBucketBindings } from '../storage/r2-bindings';
 import { loadRegistry, saveRegistry, validateProviderCredentials, type RegistryState, type StorageConfigEntry } from '../storage/registry';
 import type { Env } from '../types';
+import { confirmProviderChange } from '../shares/provider-change';
 
 function invalid(message: string): never {
 	throw new ApiError(400, 'INVALID_REQUEST', message);
@@ -81,6 +82,7 @@ export async function handleCreateProvider(request: Request, env: Env): Promise<
 		secrets: { ...state.secrets, [entry.id]: credentials(entry.type, {}, body.credentials, true) },
 	};
 	await validateCandidate(env, next, entry.id);
+	await confirmProviderChange(env, entry.id, body.shareDecision, body.shareIds);
 	await saveRegistry(env, next);
 	return json({ storage: (await listStorages(env, next)).find((storage) => storage.id === entry.id), revision: state.revision + 1 }, 201, {
 		'Cache-Control': 'no-store',
@@ -109,7 +111,7 @@ export async function handleUpdateProvider(request: Request, env: Env, storageId
 	if (patch.id !== undefined && patch.id !== storageId) invalid('The provider id cannot be changed');
 	if (patch.type !== undefined && patch.type !== existing.type) invalid('The storage type cannot be changed');
 	if (existing.type === 'rclone-rc') {
-		const allowed = new Set(['name', 'root', 'readOnly', 'expectedRevision']);
+		const allowed = new Set(['name', 'root', 'readOnly', 'expectedRevision', 'shareDecision', 'shareIds']);
 		if (Object.keys(patch).some((key) => !allowed.has(key))) invalid('Only name, root and access may be edited');
 		const updates: Partial<import('../storage/registry').StorageConfigEntry> = {};
 		if (patch.name !== undefined) {
@@ -148,6 +150,8 @@ export async function handleUpdateProvider(request: Request, env: Env, storageId
 			),
 		};
 		await validateCandidate(env, next, storageId);
+		if (updates.root !== undefined && updates.root !== (existing.root ?? ''))
+			await confirmProviderChange(env, storageId, patch.shareDecision, patch.shareIds);
 		await saveRegistry(env, next);
 		return json({ storage: (await listStorages(env, next)).find((item) => item.id === storageId), revision: state.revision + 1 }, 200, {
 			'Cache-Control': 'no-store',
@@ -170,6 +174,12 @@ export async function handleUpdateProvider(request: Request, env: Env, storageId
 		secrets: { ...state.secrets, [storageId]: after },
 	};
 	await validateCandidate(env, next, storageId);
+	if (
+		['root', 'binding', 'bucket', 'endpoint'].some(
+			(key) => existing[key as keyof StorageConfigEntry] !== entry[key as keyof StorageConfigEntry],
+		)
+	)
+		await confirmProviderChange(env, storageId, patch.shareDecision, patch.shareIds);
 	await saveRegistry(env, next);
 	return json({ storage: (await listStorages(env, next)).find((storage) => storage.id === storageId), revision: state.revision + 1 }, 200, {
 		'Cache-Control': 'no-store',

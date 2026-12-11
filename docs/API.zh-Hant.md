@@ -182,7 +182,7 @@ FileGo 的瀏覽器介面與 Worker 共用同一個來源。所有 API 路由都
 | 33f | POST | `/api/admin/transfers/{id}/run` | Owner Cookie + CSRF | Implemented | 僅伺服器執行器：將一筆記錄的未完成檔案（或僅 `{indices}`）排入佇列，回 `202`。批次在背景逐一執行，Owner 登出後仍會繼續。沒有執行器時回 `422 CAPABILITY_NOT_SUPPORTED`。 |
 | 33g | POST | `/api/admin/transfers/retry-all` | Owner Cookie + CSRF | Implemented | 僅伺服器執行器：依時間由舊到新，將所有含失敗或未處理檔案的記錄排入佇列。 |
 | 33h | POST | `/api/admin/transfers/{id}/stop` | Owner Cookie + CSRF | Implemented | 僅伺服器執行器：於目前請求結束後停止執行中的記錄，或移除佇列中的記錄。 |
-| 37 | POST | `/api/admin/files/share` | Owner Cookie + CSRF | Implemented | `{storageId, paths, validityDays?}` 建立引用分享：取件碼指向永久檔案或資料夾根目錄，不複製任何東西。所有引用皆跟隨目前內容，包含分享資料夾日後新增的項目。每次公開讀取都重新檢查綁定：原檔被移動或刪除，或儲存設定改變，引用就失效（`404`）。撤銷或到期只刪除引用，永不刪除檔案。回傳 `{retrievalCode, expiryDate, storageId, files:[{fileId, path}]}`。 |
+| 37 | POST | `/api/admin/files/share` | Owner Cookie + CSRF | Implemented | `{storageId, paths, validityDays?}` 建立引用分享：取件碼指向永久檔案或資料夾根目錄，不複製任何東西。引用跟隨目前內容，包含分享資料夾日後新增的項目。原路徑被移動或刪除時無法存取；每次讀取依 ID 解析目前的 Provider 綁定，設定變更後可能暴露新位置相同路徑的內容。撤銷或到期只刪除引用，不刪除原始檔案。回傳 `{retrievalCode, expiryDate, storageId, files:[{fileId, path}]}`。 |
 
 ### 上傳
 

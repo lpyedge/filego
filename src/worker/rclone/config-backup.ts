@@ -5,6 +5,7 @@ import type { Env } from '../types';
 import { requireRcloneBackend, rcloneOwner } from './manager';
 import { rcObject, rcPath } from './driver';
 import { rcloneObscure, rcloneReveal } from './obscure';
+import { confirmProviderChange } from '../shares/provider-change';
 
 // Same backend allowlist as the conversational wizard: only standalone remotes.
 // Local/wrapper/command-capable backends stay out.
@@ -259,6 +260,8 @@ export async function handleRcloneImport(request: Request, env: Env): Promise<Re
 		if (typeof body.expectedRevision === 'number' && body.expectedRevision !== state.revision) conflict();
 		const existing = state.entries.find((e) => e.id === storageId && e.type === 'rclone-rc');
 		if (!existing?.remoteName) throw new ApiError(404, 'STORAGE_NOT_FOUND', 'Storage not found');
+		// Importing a remote can change the backing account even when the root text is unchanged.
+		await confirmProviderChange(env, storageId, body.shareDecision, body.shareIds);
 		const params = await ensureObscured(Object.fromEntries(Object.entries(remote.params).filter(([k]) => k !== 'type')));
 		// Replace auth in place; the internal remote name never changes.
 		try {

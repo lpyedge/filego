@@ -46,7 +46,7 @@ Select multiple files/folders, choose another Provider and destination, and copy
 | Uploaded | Independent bytes and text notes | Clean share-owned bytes |
 | Live file/folder reference | Current content at the selected path | Remove access only |
 
-Edits and same-path replacement remain visible. A moved or deleted path is unavailable; recreating it with the same kind restores the reference while valid. Folder references save the root only: current children, additions, modifications, deletions and nested directories appear on browsing/refresh. Directory ZIP enumerates current entries; no background synchronization. Empty folders are browsable. All references in one share come from one provider; uploaded items may be mixed in. **Share folders only if their future contents may also be shared.** Access is scoped to the shared root and a provider binding change fails closed. Revoking a reference never deletes source data.
+Edits and same-path replacement remain visible. A moved or deleted path is unavailable; recreating it with the same kind restores the reference while valid. Folder references save the root only: current children, additions, modifications, deletions and nested directories appear on browsing/refresh. Directory ZIP enumerates current entries; no background synchronization. Empty folders are browsable. A share can contain references from multiple providers mixed with uploaded items. **Share folders only if their future contents may also be shared.** Access is scoped to the shared root. References resolve the current provider by ID, so changing its binding may expose content at the same path in the new location. Revoking a reference never deletes source data.
 
 ## Security and operation
 

@@ -7,6 +7,7 @@ const launchOptions = chromiumPath ? { executablePath: chromiumPath } : {};
 
 export default defineConfig({
 	testDir: 'test/e2e',
+	testIgnore: 'live/**',
 	// All tests share one owner on one dev server. A security change (method switch, authenticator setup) ends the
 	// owner's other sessions by design, so tests run one at a time instead of ending each other's sessions.
 	fullyParallel: false,

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { env } from 'cloudflare:test';
 import { setupTestEnvironment, ownerSignIn, testFetch, TEST_ORIGIN, TEST_OWNER_PASSWORD } from './utils/test-setup';
 import { rcloneTriple, isNewerVersion, parseRcloneVersion } from '../src/worker/rclone/versions';
@@ -283,7 +283,7 @@ describe('business logic full local coverage (no third-party)', () => {
 			// Extra R2 mounts are independent storages.
 			expect((await admin('POST', '/api/admin/storages', { id: 'w1', type: 'r2', root: 'mounts/w1/', readOnly: false })).status).toBe(201);
 			expect((await admin('POST', '/api/admin/storages', { id: 'ro1', type: 'r2', root: 'mounts/ro1/', readOnly: true })).status).toBe(201);
-			// Probe: unknown 404, broken 503 (unreachable S3 with fake creds still validates shape then 503 on probe).
+			// Probe: unknown 404, then an S3 network failure returns 503.
 			expect((await admin('POST', '/api/admin/storages/nope/test', {})).status).toBe(404);
 			const broken = await admin('POST', '/api/admin/storages', {
 				id: 'brk',
@@ -293,7 +293,16 @@ describe('business logic full local coverage (no third-party)', () => {
 				credentials: { ACCESS_KEY_ID: 'A', SECRET_ACCESS_KEY: 'S' },
 			});
 			expect(broken.status).toBe(201);
-			expect((await admin('POST', '/api/admin/storages/brk/test', {})).status).toBe(503);
+			const outbound = vi.fn(async () => {
+				throw new Error('Simulated remote network failure');
+			});
+			vi.stubGlobal('fetch', outbound);
+			try {
+				expect((await admin('POST', '/api/admin/storages/brk/test', {})).status).toBe(503);
+				expect(outbound).toHaveBeenCalled();
+			} finally {
+				vi.unstubAllGlobals();
+			}
 		} finally {
 			delete (env as unknown as Record<string, unknown>).RCLONE_BACKEND;
 		}

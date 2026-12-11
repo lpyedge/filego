@@ -168,4 +168,48 @@ secret_access_key = DDD
 			delete (env as unknown as Record<string, unknown>).RCLONE_BACKEND;
 		}
 	});
+
+	it('requires a share decision before changing an rclone root or importing replacement config', async () => {
+		(env as unknown as Record<string, unknown>).RCLONE_BACKEND = verifyingBackend();
+		try {
+			const owner = await signedOwner();
+			const admin = (method: string, path: string, body: unknown) =>
+				testFetch(`${TEST_ORIGIN}${path}`, {
+					method,
+					headers: { Origin: TEST_ORIGIN, Cookie: owner.cookie, 'X-FileGo-CSRF': owner.csrfToken, 'Content-Type': 'application/json' },
+					body: JSON.stringify(body),
+				});
+			const conf = '[drive]\ntype = drive\nclient_id = first\n';
+			const created = await admin('POST', '/api/admin/rclone/config/import', { content: conf });
+			const { storageIds } = (await created.json()) as { storageIds: string[] };
+			const storageId = storageIds[0];
+			const share = await admin('POST', '/api/admin/files/share', { storageId, paths: ['folder'] });
+			expect(share.status).toBe(200);
+			const rootChange = await admin('PATCH', `/api/admin/storages/${storageId}`, { root: 'other' });
+			expect(rootChange.status).toBe(409);
+			const rootError = (await rootChange.json()) as { code: string; error: string };
+			expect(rootError.code).toBe('SHARES_CONFIRMATION_REQUIRED');
+			const ids = (JSON.parse(rootError.error) as { sessionId: string }[]).map((item) => item.sessionId).sort();
+			const replacement = '[drive]\ntype = drive\nclient_id = changed\n';
+			const imported = await admin('POST', '/api/admin/rclone/config/import', { content: replacement, storageId, root: 'other' });
+			expect(imported.status).toBe(409);
+			const before = await admin('POST', '/api/admin/rclone/config/export', { storageId });
+			expect(((await before.json()) as { content: string }).content).toContain('client_id = first');
+			expect(
+				(
+					await admin('POST', '/api/admin/rclone/config/import', {
+						content: replacement,
+						storageId,
+						root: 'other',
+						shareDecision: 'keep',
+						shareIds: ids,
+					})
+				).status,
+			).toBe(200);
+			const after = await admin('POST', '/api/admin/rclone/config/export', { storageId });
+			expect(((await after.json()) as { content: string }).content).toContain('client_id = changed');
+		} finally {
+			delete (env as unknown as Record<string, unknown>).RCLONE_BACKEND;
+		}
+	});
 });

@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:test';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { listStorages, resolveStorage } from '../src/worker/storages';
 import {
 	loadManagedProvidersState,
@@ -154,8 +154,7 @@ describe('POST /api/admin/storages/{id}/test', () => {
 			}),
 		});
 		expect(halfFilled.status).toBe(400);
-		// A well-formed entry that points at an unreachable remote is stored as honestly
-		// unavailable: creation validates shape, the probe reports the failed network.
+		// A well-formed entry is stored; a deterministic network failure makes the probe unavailable.
 		const created = await testFetch(`${TEST_ORIGIN}/api/admin/storages`, {
 			method: 'POST',
 			headers: { Origin: TEST_ORIGIN, Cookie: owner.cookie, 'X-FileGo-CSRF': owner.csrfToken, 'Content-Type': 'application/json' },
@@ -168,11 +167,20 @@ describe('POST /api/admin/storages/{id}/test', () => {
 			}),
 		});
 		expect(created.status).toBe(201);
-		const broken = await testFetch(`${TEST_ORIGIN}/api/admin/storages/broken/test`, {
-			method: 'POST',
-			headers: { Origin: TEST_ORIGIN, Cookie: owner.cookie, 'X-FileGo-CSRF': owner.csrfToken },
+		const outbound = vi.fn(async () => {
+			throw new Error('Simulated remote network failure');
 		});
-		expect(broken.status).toBe(503);
+		vi.stubGlobal('fetch', outbound);
+		try {
+			const broken = await testFetch(`${TEST_ORIGIN}/api/admin/storages/broken/test`, {
+				method: 'POST',
+				headers: { Origin: TEST_ORIGIN, Cookie: owner.cookie, 'X-FileGo-CSRF': owner.csrfToken },
+			});
+			expect(broken.status).toBe(503);
+			expect(outbound).toHaveBeenCalled();
+		} finally {
+			vi.unstubAllGlobals();
+		}
 	});
 });
 

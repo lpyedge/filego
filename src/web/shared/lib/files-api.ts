@@ -152,7 +152,16 @@ export const rcApi = {
 	},
 	import: (
 		csrf: string,
-		body: { content: string; displayName?: string; root?: string; readOnly?: boolean; storageId?: string; expectedRevision?: number },
+		body: {
+			content: string;
+			displayName?: string;
+			root?: string;
+			readOnly?: boolean;
+			storageId?: string;
+			expectedRevision?: number;
+			shareDecision?: 'keep' | 'revoke';
+			shareIds?: string[];
+		},
 	): Promise<{ storageId?: string; storageIds?: string[]; remote?: string; backend?: string; root?: string }> =>
 		write(csrf, '/api/admin/rclone/config/import', body),
 };

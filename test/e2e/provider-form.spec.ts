@@ -1,5 +1,5 @@
 import { test, expect, APIRequestContext, Page } from '@playwright/test';
-import { OWNER_PASSWORD, randomClientIp, useClientAddress, ownerHeaders } from './owner';
+import { OWNER_PASSWORD, randomClientIp, useClientAddress, ownerHeaders, ensureE2EProvider } from './owner';
 
 test.use({ locale: 'en-US' });
 
@@ -34,3 +34,43 @@ test('provider form: plain permission radios, no credentials section, no local t
 	await expect(page.getByText(/sealed on this server/i)).toHaveCount(0);
 	await page.screenshot({ path: '.temp/e2e-provider-r2.png' });
 });
+
+for (const decision of ['keep', 'revoke'] as const) {
+	test(`provider edit confirms affected shares before ${decision}`, async ({ page, request }) => {
+		const clientIp = randomClientIp();
+		const headers = await ownerHeaders(request, clientIp);
+		const id = await ensureE2EProvider(request, headers);
+		const provider = await request.get(`/api/admin/storages/${id}`, { headers });
+		const { storage } = (await provider.json()) as { storage: { name: string } };
+		const shareId = '00000000-0000-4000-8000-000000000001';
+		const writes: Record<string, unknown>[] = [];
+		await page.route(`**/api/admin/storages/${id}`, async (route) => {
+			if (route.request().method() !== 'PATCH') return route.continue();
+			const body = route.request().postDataJSON() as Record<string, unknown>;
+			writes.push(body);
+			if (!body.shareDecision) {
+				return route.fulfill({
+					status: 409,
+					json: { code: 'SHARES_CONFIRMATION_REQUIRED', error: JSON.stringify([{ sessionId: shareId, title: 'Shared report' }]) },
+				});
+			}
+			return route.fulfill({ status: 200, json: { storage } });
+		});
+		await signIn(page, request, clientIp);
+		await page.getByRole('button', { name: 'Providers', exact: true }).click();
+		await page.getByRole('listitem').filter({ hasText: storage.name }).getByRole('button', { name: 'Edit', exact: true }).click();
+		const edit = page.getByRole('dialog', { name: `Edit provider ${storage.name}` });
+		await edit.getByRole('button', { name: 'Save', exact: true }).click();
+		const confirm = page.getByRole('dialog', { name: 'Shares affected by this change' });
+		await expect(confirm.getByText('Shared report')).toBeVisible();
+		await expect(confirm.getByText(/entire share/)).toBeVisible();
+		await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
+		await expect(confirm).toHaveCount(0);
+		expect(writes).toHaveLength(1);
+		await edit.getByRole('button', { name: 'Save', exact: true }).click();
+		await expect(confirm).toBeVisible();
+		await confirm.getByRole('button', { name: decision === 'keep' ? 'Keep shares and change' : 'Revoke shares and change' }).click();
+		await expect.poll(() => writes.length).toBe(3);
+		expect(writes[2]).toMatchObject({ shareDecision: decision, shareIds: [shareId] });
+	});
+}

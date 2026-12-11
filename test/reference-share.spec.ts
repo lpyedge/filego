@@ -69,6 +69,87 @@ async function download(fileId: string, cookie: string): Promise<Response> {
 describe('reference shares', () => {
 	beforeEach(setupTestEnvironment);
 
+	it.each(['keep', 'revoke'] as const)('asks before changing a provider with active shares: %s', async (decision) => {
+		const owner = await ownerSignIn();
+		await ensureTestR2Provider(owner);
+		await seed('report.txt', 'old');
+		await userBucket().put('mounts/new/report.txt', 'new');
+		const { code } = await createShare(owner, ['report.txt']);
+		const change = (extra: Record<string, unknown> = {}) =>
+			admin(owner, '/api/admin/storages/r2', { method: 'PATCH', body: { root: 'mounts/new/', ...extra } });
+
+		const rejected = await change();
+		expect(rejected.status).toBe(409);
+		const error = (await rejected.json()) as { code: string; error: string };
+		expect(error.code).toBe('SHARES_CONFIRMATION_REQUIRED');
+		const shares = JSON.parse(error.error) as { sessionId: string }[];
+		expect(shares).toHaveLength(1);
+		expect((await retrieve(code)).status).toBe(200);
+		expect((await change({ shareDecision: decision, shareIds: [] })).status).toBe(409);
+		expect((await change({ shareDecision: decision, shareIds: shares.map((share) => share.sessionId).sort() })).status).toBe(200);
+		expect((await retrieve(code)).status).toBe(decision === 'keep' ? 200 : 404);
+		expect(await (await userBucket().get('mounts/r2/report.txt'))?.text()).toBe('old');
+	});
+
+	it('does not require confirmation for a name-only change', async () => {
+		const owner = await ownerSignIn();
+		await ensureTestR2Provider(owner);
+		await seed('report.txt', 'old');
+		await createShare(owner, ['report.txt']);
+		expect((await admin(owner, '/api/admin/storages/r2', { method: 'PATCH', body: { name: 'Updated' } })).status).toBe(200);
+	});
+
+	it('requires confirmation when a deleted provider id is recreated', async () => {
+		const owner = await ownerSignIn();
+		await ensureTestR2Provider(owner);
+		await seed('report.txt', 'old');
+		await createShare(owner, ['report.txt']);
+		expect((await admin(owner, '/api/admin/storages/r2', { method: 'DELETE' })).status).toBe(200);
+		const definition = { id: 'r2', type: 'r2', root: 'mounts/new/', readOnly: false };
+		const result = await admin(owner, '/api/admin/storages', { method: 'POST', body: definition });
+		expect(result.status).toBe(409);
+		const body = (await result.json()) as { code: string; error: string };
+		expect(body.code).toBe('SHARES_CONFIRMATION_REQUIRED');
+		const shareIds = (JSON.parse(body.error) as { sessionId: string }[]).map((item) => item.sessionId).sort();
+		expect(
+			(
+				await admin(owner, '/api/admin/storages', {
+					method: 'POST',
+					body: { ...definition, shareDecision: 'keep', shareIds },
+				})
+			).status,
+		).toBe(201);
+	});
+
+	it('requires a fresh decision when a share is added after the initial confirmation', async () => {
+		const owner = await ownerSignIn();
+		await ensureTestR2Provider(owner);
+		await seed('first.txt', 'first');
+		await seed('second.txt', 'second');
+		const first = await createShare(owner, ['first.txt']);
+		const update = (body: Record<string, unknown>) => admin(owner, '/api/admin/storages/r2', { method: 'PATCH', body });
+		const initial = await update({ root: 'mounts/changed/' });
+		expect(initial.status).toBe(409);
+		const initialError = (await initial.json()) as { error: string };
+		const oldIds = (JSON.parse(initialError.error) as { sessionId: string }[]).map((item) => item.sessionId).sort();
+		const second = await createShare(owner, ['second.txt']);
+
+		const stale = await update({ root: 'mounts/changed/', shareDecision: 'revoke', shareIds: oldIds });
+		expect(stale.status).toBe(409);
+		const staleError = (await stale.json()) as { code: string; error: string };
+		expect(staleError.code).toBe('SHARES_CONFIRMATION_REQUIRED');
+		const currentIds = (JSON.parse(staleError.error) as { sessionId: string }[]).map((item) => item.sessionId).sort();
+		expect(currentIds).toHaveLength(2);
+		expect((await retrieve(first.code)).status).toBe(200);
+		expect((await retrieve(second.code)).status).toBe(200);
+		const provider = await admin(owner, '/api/admin/storages/r2');
+		expect(((await provider.json()) as { definition: { root: string } }).definition.root).toBe('mounts/r2/');
+
+		expect((await update({ root: 'mounts/changed/', shareDecision: 'revoke', shareIds: currentIds })).status).toBe(200);
+		expect((await retrieve(first.code)).status).toBe(404);
+		expect((await retrieve(second.code)).status).toBe(404);
+	});
+
 	it('serves the managed file publicly while the binding is live', async () => {
 		const owner = await ownerSignIn();
 		await ensureTestR2Provider(owner);
@@ -353,5 +434,20 @@ describe('mixed chests: staged uploads always download, references follow their 
 		};
 		expect(reread.files.find((file) => file.filename === 'from-r2.txt')?.alive).not.toBe(false);
 		expect(reread.files.find((file) => file.filename === 'from-photos.txt')).toMatchObject({ alive: false });
+		const pending = await admin(owner, '/api/admin/storages/photos', { method: 'PATCH', body: { root: 'mounts/other/' } });
+		expect(pending.status).toBe(409);
+		const pendingBody = (await pending.json()) as { code: string; error: string };
+		expect(pendingBody.code).toBe('SHARES_CONFIRMATION_REQUIRED');
+		const shareIds = (JSON.parse(pendingBody.error) as { sessionId: string }[]).map((item) => item.sessionId).sort();
+		expect(shareIds).toEqual([session.sessionId]);
+		expect(
+			(
+				await admin(owner, '/api/admin/storages/photos', {
+					method: 'PATCH',
+					body: { root: 'mounts/other/', shareDecision: 'revoke', shareIds },
+				})
+			).status,
+		).toBe(200);
+		expect((await retrieve(retrievalCode)).status).toBe(404);
 	});
 });
