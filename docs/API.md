@@ -124,6 +124,8 @@ FileGo's browser application and the Worker share one origin. Every API route is
 
 ### Owner share records
 
+The share-records UI searches and sorts only records already loaded; a remaining cursor means more records may exist. Revoking a share removes its shared text, but does not delete referenced My Files content. Downloads already in progress may continue.
+
 | # | Method | Path | Permission | Status | Notes |
 |---|---|---|---|---|---|
 | 22 | GET | `/api/admin/shares?limit=&cursor=` | Owner cookie | Implemented | Current active shares; `limit` 1–50 (default 20). Returns `{shares:[{sessionId, retrievalCode, createdAt, expiresAt, fileCount, dirCount, totalSize}], cursor}`. `fileCount` counts top-level files (directories excluded), `dirCount` counts live folder references. `cursor` is `null` only on the last page; a page may hold fewer than `limit` items, so keep following it. Unfinished, expired, revoked or damaged records are not listed. `Cache-Control: no-store`. |

@@ -11,5 +11,7 @@ export function describeExpiry(
 		return t('retrieve.expiresNever');
 	}
 	const date = new Date(expiryDate);
-	return t('retrieve.expires', { date: Number.isNaN(date.getTime()) ? expiryDate : date.toLocaleString(locale) });
+	return t('retrieve.expires', {
+		date: Number.isNaN(date.getTime()) ? expiryDate : date.toLocaleDateString(locale, { year: 'numeric', month: 'short', day: 'numeric' }),
+	});
 }

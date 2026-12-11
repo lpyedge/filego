@@ -124,6 +124,8 @@ FileGo 的瀏覽器介面與 Worker 共用同一個來源。所有 API 路由都
 
 ### Owner 分享記錄
 
+分享記錄介面的搜尋與排序僅涵蓋已載入的記錄；仍有 cursor 時可能還有其他記錄。撤銷分享會移除分享文字，但不會刪除「我的檔案」中被引用的內容；已開始的下載可能繼續。
+
 | # | 方法 | 路徑 | 權限 | 狀態 | 說明 |
 |---|---|---|---|---|---|
 | 22 | GET | `/api/admin/shares?limit=&cursor=` | Owner Cookie | Implemented | 目前有效的分享；`limit` 1–50（預設 20）。回傳 `{shares:[{sessionId, retrievalCode, createdAt, expiresAt, fileCount, dirCount, totalSize}], cursor}`。`fileCount` 只計頂層檔案（不含資料夾），`dirCount` 計即時資料夾參照。只有最後一頁的 `cursor` 是 `null`；一頁可能少於 `limit` 項，請持續跟隨。未完成、已過期、已撤銷或損壞的記錄不會列出。`Cache-Control: no-store`。 |

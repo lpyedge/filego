@@ -26,14 +26,14 @@ import {
 } from '@/lib/operation-records';
 import { useOperationRecords } from '../hooks/useOperationRecords';
 
-export function OperationHistoryButton({ onOpen }: { onOpen: () => void }) {
+export function OperationHistoryButton({ onOpen, current = false }: { onOpen: () => void; current?: boolean }) {
 	const { t } = useI18n();
 	const records = useOperationRecords();
 	const active = records.some((record) => record.active);
 	const failed = records.reduce((total, record) => total + summarizeRecord(record).failed + summarizeRecord(record).skipped, 0);
 	return (
 		<span className="relative inline-flex">
-			<IconButton label={t('myfiles.opHistory')} onClick={onOpen}>
+			<IconButton label={t('myfiles.opHistory')} onClick={onOpen} current={current} align="right">
 				<HistoryIcon />
 			</IconButton>
 			{/* Running: a spinning arc for as long as any batch is copying or moving */}

@@ -218,8 +218,8 @@ export function RetrieveClient({ code }: RetrieveClientProps) {
 					<Button onClick={() => setRevision((value) => value + 1)}>{t('myfiles.refresh')}</Button>
 				</div>
 				{shareTitle ? <p className="mt-1 truncate text-sm font-medium text-gray-900">{shareTitle}</p> : null}
-				<div className="mt-1 flex items-center justify-between gap-3">
-					<p className="min-w-0 truncate text-sm text-gray-600">
+				<div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+					<p className="text-sm text-gray-600">
 						{t('retrieve.codeLabel')} <code className="font-mono font-semibold tracking-wider text-blue-700">{code}</code>
 					</p>
 					{files.length > 0 && (
@@ -328,7 +328,7 @@ export function RetrieveClient({ code }: RetrieveClientProps) {
 													<>
 														<pre
 															className={
-																expandedTexts.has(file.fileId)
+																expandedTexts.has(file.fileId) || text.content.length <= TEXT_PREVIEW_CHARS
 																	? 'whitespace-pre-wrap break-words font-mono text-sm text-gray-900'
 																	: 'max-h-24 overflow-hidden whitespace-pre-wrap font-mono text-sm text-gray-900'
 															}

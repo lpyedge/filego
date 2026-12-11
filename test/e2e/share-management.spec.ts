@@ -69,15 +69,18 @@ test('create, list, extend, revoke: the recipient is refused afterwards', async 
 	await expect(row).toContainText('Expires');
 
 	// Extend to permanent through the extend dialog
-	await row.getByRole('button', { name: 'Extend expiry' }).click();
-	const dialog = page.getByRole('dialog', { name: 'Extend expiry' });
+	await row.getByRole('button', { name: 'More actions' }).click();
+	await page.getByRole('menuitem', { name: 'Set expiry' }).click();
+	const dialog = page.getByRole('dialog', { name: 'Set expiry' });
 	await dialog.getByLabel('Set expiry to').selectOption('-1');
 	await dialog.getByRole('button', { name: 'Update', exact: true }).click();
 	await expect(section.getByText('Expiry updated.')).toBeVisible();
 	await expect(row).toContainText('never');
 
 	// Shortening is an ordinary owner edit too: a permanent share gets a finite expiry again
-	await row.getByRole('button', { name: 'Extend expiry' }).click();
+	await row.getByRole('button', { name: 'More actions' }).click();
+	await page.getByRole('menuitem', { name: 'Set expiry' }).click();
+	await expect(dialog.getByText('This will shorten the expiry.')).toBeVisible();
 	await dialog.getByLabel('Set expiry to').selectOption('3');
 	await dialog.getByRole('button', { name: 'Update', exact: true }).click();
 	await expect(row).toContainText('Expires');
@@ -89,7 +92,8 @@ test('create, list, extend, revoke: the recipient is refused afterwards', async 
 	const before = await request.post('/api/retrieve', { headers: recipient, data: { code } });
 	expect(before.status()).toBe(200);
 
-	await row.getByRole('button', { name: 'Revoke' }).click();
+	await row.getByRole('button', { name: 'More actions' }).click();
+	await page.getByRole('menuitem', { name: 'Revoke' }).click();
 	await page.getByRole('dialog').getByRole('button', { name: 'Revoke', exact: true }).click();
 	await expect(section.getByText(/Share revoked/)).toBeVisible();
 	await expect(rows(page).filter({ hasText: code })).toHaveCount(0);
@@ -106,6 +110,55 @@ test('the page fits a phone without horizontal scroll', async ({ page, request }
 	expect(await noHorizontalScroll(page)).toBe(true);
 });
 
+test('share search explains its loaded scope in each language', async ({ page, request }, testInfo) => {
+	await signIn(page, request);
+	await page.route('**/api/admin/shares?*', async (route) => {
+		await route.fulfill({
+			json: {
+				shares: [
+					{
+						sessionId: 'test-share',
+						retrievalCode: 'ABCDEFGH',
+						title: 'A long share title for checking the layout in several languages',
+						createdAt: 1800000000,
+						expiresAt: 1900000000,
+						fileCount: 2,
+						dirCount: 1,
+						totalSize: 1024,
+					},
+				],
+				cursor: 'next-page',
+			},
+		});
+	});
+	for (const [language, scope, search, noMatches, loadMore] of [
+		['en', 'Search and sort cover loaded shares only.', 'Search shares', 'No matches in loaded shares.', 'Load more'],
+		[
+			'ja',
+			'検索と並べ替えは読み込み済みの共有のみが対象です。',
+			'共有を検索',
+			'読み込み済みの共有に一致するものはありません。',
+			'さらに読み込む',
+		],
+		['zh', '搜尋和排序僅涵蓋已載入的分享。', '搜尋分享', '已載入的分享中沒有符合的結果。', '載入更多'],
+	] as const) {
+		await page.goto(`/portal/shares?lang=${language}`);
+		await expect(rows(page)).toHaveCount(1);
+		await expect(page.getByText(scope)).toBeVisible();
+		for (const width of [320, 375, 390, 768, 1024, 1440]) {
+			await page.setViewportSize({ width, height: 900 });
+			if ([320, 768, 1440].includes(width)) {
+				await page.screenshot({ path: testInfo.outputPath(`shares-${language}-${width}.png`), fullPage: true });
+			}
+			expect(await noHorizontalScroll(page), `${language} at ${width}px`).toBe(true);
+		}
+		await page.getByPlaceholder(search).fill('not-present');
+		await expect(page.getByText(noMatches)).toBeVisible();
+		await expect(page.getByRole('button', { name: loadMore })).toBeVisible();
+		expect(await noHorizontalScroll(page)).toBe(true);
+	}
+});
+
 test('an empty list says so', async ({ page, request }) => {
 	await signIn(page, request);
 	await page.getByRole('button', { name: 'Share records' }).click();
@@ -116,7 +169,8 @@ test('an empty list says so', async ({ page, request }) => {
 		const first = rows(page).first();
 		if (await first.isVisible()) {
 			const code = (await first.locator('code').innerText()).trim();
-			await first.getByRole('button', { name: 'Revoke' }).click();
+			await first.getByRole('button', { name: 'More actions' }).click();
+			await page.getByRole('menuitem', { name: 'Revoke' }).click();
 			await page.getByRole('dialog').getByRole('button', { name: 'Revoke', exact: true }).click();
 			await expect(rows(page).filter({ hasText: code })).toHaveCount(0);
 		} else {

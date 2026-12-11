@@ -196,11 +196,14 @@ export function FloatingShare({ title, count, open, onOpenChange, onEntries, chi
 						if (!suppressClick.current) onOpenChange(true);
 					}}
 					style={{ left: position.x, top: position.y, width: BUBBLE_W, height: BUBBLE_H }}
-					className={`fixed z-40 flex touch-none select-none items-center justify-center rounded-xl border-2 border-dashed border-blue-400 bg-white/95 text-blue-700 shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
+					className={`fixed z-40 flex touch-none select-none flex-col items-center justify-center rounded-xl border-2 border-dashed border-blue-400 bg-white/95 text-blue-700 shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
 						dragging ? 'cursor-grabbing' : 'cursor-grab transition-[left] duration-200 ease-out'
 					} data-[share-over=true]:border-solid data-[share-over=true]:bg-blue-50 ${over ? 'border-solid bg-blue-50' : ''}`}
 				>
 					<ShareIcon width={20} height={20} />
+					<span aria-hidden="true" className="text-[9px] leading-3">
+						{t('share.bubbleLabel')}
+					</span>
 					{count > 0 && (
 						<span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-blue-600 px-1 text-[10px] font-semibold leading-none text-white">
 							{count}

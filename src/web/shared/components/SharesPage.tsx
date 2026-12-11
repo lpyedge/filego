@@ -7,8 +7,8 @@ import { ListState } from '@/components/status';
 import { Button } from '@/components/ui';
 import { IconButton } from '@/components/IconButton';
 import { Toast } from '@/components/Toast';
-import { CheckIcon, ClockIcon, EditIcon, LinkIcon, ListIcon, RefreshIcon, SortIcon, TrashIcon } from '@/components/Icons';
-import { Menu, MENU_WIDTH } from '@/components/Menu';
+import { CheckIcon, ClockIcon, EditIcon, ListIcon, RefreshIcon, SortIcon, TrashIcon } from '@/components/Icons';
+import { Menu, MenuButton, MENU_WIDTH } from '@/components/Menu';
 import { sharesApi, ShareRecord } from '@/lib/shares-api';
 import { AuthRequestError } from '@/lib/auth-api';
 import { codeKeyFor } from '@/lib/errors';
@@ -45,6 +45,7 @@ export function SharesPage({ csrfToken, onSignedOut }: SharesPageProps) {
 	const [shares, setShares] = useState<ShareRecord[] | null>(null);
 	const [cursor, setCursor] = useState<string | null>(null);
 	const [loading, setLoading] = useState(true);
+	const [loadFailed, setLoadFailed] = useState(false);
 	const [message, setMessage] = useState<{ kind: 'error' | 'ok'; text: string } | null>(null);
 	const [busyId, setBusyId] = useState<string | null>(null);
 	const [pendingRevoke, setPendingRevoke] = useState<ShareRecord | null>(null);
@@ -105,10 +106,12 @@ export function SharesPage({ csrfToken, onSignedOut }: SharesPageProps) {
 			setLoading(true);
 			try {
 				const page = await sharesApi.list(from);
+				setLoadFailed(false);
 				setShares((current) => (replace || !current ? page.shares : [...current, ...page.shares]));
 				setCursor(page.cursor);
 				if (replace) setMessage(null);
 			} catch (error) {
+				if (replace) setLoadFailed(true);
 				setMessage({
 					kind: 'error',
 					text: error instanceof AuthRequestError && error.status !== 401 ? t('shares.loadFailed') : failure(error),
@@ -143,6 +146,7 @@ export function SharesPage({ csrfToken, onSignedOut }: SharesPageProps) {
 		try {
 			const { expiresAt } = await sharesApi.extend(csrfToken, share.sessionId, days);
 			setShares((current) => current?.map((item) => (item.sessionId === share.sessionId ? { ...item, expiresAt } : item)) ?? null);
+			setPendingExtend(null);
 			setMessage({ kind: 'ok', text: t('shares.extended') });
 		} catch (error) {
 			setMessage({ kind: 'error', text: failure(error) });
@@ -172,11 +176,11 @@ export function SharesPage({ csrfToken, onSignedOut }: SharesPageProps) {
 	const runRename = async (title: string) => {
 		if (!pendingRename || busyId !== null) return;
 		const target = pendingRename;
-		setPendingRename(null);
 		setBusyId(target.sessionId);
 		try {
 			const { title: saved } = await sharesApi.rename(csrfToken, target.sessionId, title);
 			setShares((current) => current?.map((item) => (item.sessionId === target.sessionId ? { ...item, title: saved } : item)) ?? null);
+			setPendingRename(null);
 			setMessage({ kind: 'ok', text: t('myfiles.renamed') });
 		} catch (error) {
 			setMessage({ kind: 'error', text: failure(error) });
@@ -243,6 +247,7 @@ export function SharesPage({ csrfToken, onSignedOut }: SharesPageProps) {
 					/>
 				)}
 			</div>
+			{cursor && <p className="mb-3 text-xs text-gray-500">{t('shares.loadedScope')}</p>}
 
 			<ul className="space-y-2">
 				{displayed.map((share) => {
@@ -263,6 +268,7 @@ export function SharesPage({ csrfToken, onSignedOut }: SharesPageProps) {
 							data-testid="share-row"
 							className="rounded-xl border border-gray-200 px-3 py-2 transition-colors hover:bg-gray-50 sm:px-4"
 						>
+							<p className="mb-1 break-words text-sm font-semibold text-gray-900">{share.title || t('shares.untitled')}</p>
 							<div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
 								{/* Row 1: code, size and the three actions */}
 								<div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
@@ -281,81 +287,78 @@ export function SharesPage({ csrfToken, onSignedOut }: SharesPageProps) {
 														size: formatBytes(share.totalSize, locale, { zero: t('size.zero'), bytes: t('size.bytes') }),
 													})}
 									</span>
-									<span className="ml-1 inline-flex items-center gap-x-0.5">
-										<IconButton
-											label={copied === `${share.sessionId}:link` ? t('shares.copied') : t('shares.copyLink')}
-											onClick={() => copy(`${share.sessionId}:link`, getShareLink(share.retrievalCode))}
-											align="right"
-											className="[--iconbtn-size:1.75rem]"
+									<span className="inline-flex flex-wrap items-center gap-2">
+										<Button
+											className="whitespace-nowrap"
+											onClick={() => void copy(`${share.sessionId}:link`, getShareLink(share.retrievalCode))}
 										>
-											{copied === `${share.sessionId}:link` ? (
-												<CheckIcon width={16} height={16} className="text-green-600" />
-											) : (
-												<LinkIcon width={16} height={16} />
-											)}
-										</IconButton>
-										<IconButton
-											label={t('shares.rename')}
-											onClick={() => setPendingRename(share)}
+											{copied === `${share.sessionId}:link` ? t('shares.copied') : t('shares.copyLink')}
+										</Button>
+										<MenuButton
+											label={<span className="whitespace-nowrap">{t('shares.more')}</span>}
+											menuLabel={t('myfiles.more')}
+											triggerLabel={t('myfiles.more')}
+											variant="secondary"
 											disabled={busyId === share.sessionId}
-											align="right"
-											className="[--iconbtn-size:1.75rem]"
-										>
-											<EditIcon width={16} height={16} />
-										</IconButton>
-										<IconButton
-											label={t('shares.revoke')}
-											onClick={() => setPendingRevoke(share)}
-											disabled={busyId === share.sessionId}
-											align="right"
-											className="[--iconbtn-size:1.75rem]"
-										>
-											<TrashIcon width={16} height={16} className="text-red-600" />
-										</IconButton>
+											items={[
+												{
+													id: 'expiry',
+													label: t('shares.extendTitle'),
+													icon: <ClockIcon width={16} height={16} />,
+													onSelect: () => openExtend(share),
+												},
+												{
+													id: 'rename',
+													label: t('shares.rename'),
+													icon: <EditIcon width={16} height={16} />,
+													onSelect: () => setPendingRename(share),
+												},
+												{
+													id: 'revoke',
+													label: t('shares.revoke'),
+													icon: <TrashIcon width={16} height={16} />,
+													danger: true,
+													onSelect: () => setPendingRevoke(share),
+												},
+											]}
+										/>
 									</span>
 								</div>
 								{/* Row 2: created and expiry dates, with the extend action.
 									Own line on mobile, right column on PC. */}
 								<p
-									className="text-xs tabular-nums text-gray-500 sm:shrink-0 sm:self-center sm:text-right"
+									className="flex flex-wrap gap-x-2 text-xs tabular-nums text-gray-500 sm:shrink-0 sm:self-center sm:justify-end"
 									title={
 										expiresFull === null
 											? t('shares.created', { date: createdFull })
 											: `${t('shares.created', { date: createdFull })} · ${t('retrieve.expires', { date: expiresFull })}`
 									}
 								>
-									{t('shares.created', { date: new Date(share.createdAt * 1000).toLocaleDateString(locale, dateFormat) })}
-									<span className="mx-1.5 text-gray-300">·</span>
+									<span className="whitespace-nowrap">
+										{t('shares.created', { date: new Date(share.createdAt * 1000).toLocaleDateString(locale, dateFormat) })}
+									</span>
 									<span className="whitespace-nowrap">
 										<span className={expiryClass}>
 											{share.expiresAt === null
 												? t('retrieve.expiresNever')
 												: t('retrieve.expires', { date: new Date(share.expiresAt * 1000).toLocaleDateString(locale, dateFormat) })}
 										</span>
-										<span className="ml-1 inline-flex items-center align-middle">
-											<IconButton
-												label={t('shares.extendTitle')}
-												onClick={() => openExtend(share)}
-												disabled={busyId === share.sessionId}
-												align="right"
-												className="[--iconbtn-size:1.75rem]"
-											>
-												<ClockIcon width={16} height={16} />
-											</IconButton>
-										</span>
 									</span>
 								</p>
 							</div>
-							{/* Row 3: the share note, when it has one — always full width */}
-							{share.title ? (
-								<p className="mt-1 truncate text-sm text-gray-600" title={share.title}>
-									{share.title}
-								</p>
-							) : null}
 						</li>
 					);
 				})}
 			</ul>
+			{shares !== null && shares.length > 0 && displayed.length === 0 && (
+				<p className="py-4 text-sm text-gray-500">{t('shares.noMatches')}</p>
+			)}
+			{shares === null && !loading && loadFailed && (
+				<div className="py-4 text-sm text-red-700">
+					<p>{t('shares.loadFailed')}</p>
+					<Button onClick={() => void load(null, true)}>{t('upload.retry')}</Button>
+				</div>
+			)}
 			<ListState
 				loading={shares === null && loading}
 				loadingLabel={t('common.loading')}
@@ -374,6 +377,7 @@ export function SharesPage({ csrfToken, onSignedOut }: SharesPageProps) {
 					initial={pendingRename.title ?? ''}
 					maxLength={120}
 					confirmLabel={t('shares.rename')}
+					busy={busyId !== null}
 					onSubmit={(title) => void runRename(title)}
 					onCancel={() => setPendingRename(null)}
 				/>
@@ -384,6 +388,14 @@ export function SharesPage({ csrfToken, onSignedOut }: SharesPageProps) {
 					<div className="space-y-3">
 						<p className="text-sm text-gray-600">
 							<code className="font-mono font-semibold tracking-wider text-gray-900">{pendingExtend.retrievalCode}</code>
+						</p>
+						<p className="text-sm text-gray-600">
+							{t('shares.currentExpiry', {
+								date:
+									pendingExtend.expiresAt === null
+										? t('retrieve.expiresNever')
+										: new Date(pendingExtend.expiresAt * 1000).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' }),
+							})}
 						</p>
 						<div>
 							<label htmlFor="extend-days" className="mb-1 block text-xs font-medium text-gray-500">
@@ -410,6 +422,10 @@ export function SharesPage({ csrfToken, onSignedOut }: SharesPageProps) {
 											}),
 										})}
 							</p>
+							{extendChoice !== -1 &&
+								(pendingExtend.expiresAt === null || Date.now() / 1000 + extendChoice * 86400 < pendingExtend.expiresAt) && (
+									<p className="mt-1 text-xs text-amber-700">{t('shares.shorterExpiry')}</p>
+								)}
 						</div>
 						<div className="flex justify-end gap-2">
 							<Button onClick={() => setPendingExtend(null)} disabled={busyId !== null}>
@@ -420,7 +436,6 @@ export function SharesPage({ csrfToken, onSignedOut }: SharesPageProps) {
 								disabled={busyId !== null}
 								onClick={() => {
 									const target = pendingExtend;
-									setPendingExtend(null);
 									void extend(target, extendChoice);
 								}}
 							>

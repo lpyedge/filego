@@ -408,17 +408,17 @@ export default function PortalApp() {
 
 	const icons = (
 		<>
-			<IconButton label={t('myfiles.title')} onClick={() => navigateHome()}>
+			<IconButton label={t('myfiles.title')} onClick={() => navigateHome()} current={view === 'files'}>
 				<FolderIcon />
 			</IconButton>
-			<IconButton label={t('nav.providers')} onClick={() => navigateView('providers')}>
+			<IconButton label={t('nav.providers')} onClick={() => navigateView('providers')} current={view === 'providers'}>
 				<StorageIcon />
 			</IconButton>
-			<IconButton label={t('shares.open')} onClick={() => navigateView('shares')}>
+			<IconButton label={t('shares.open')} onClick={() => navigateView('shares')} current={view === 'shares'}>
 				<ListIcon />
 			</IconButton>
-			<OperationHistoryButton onOpen={() => navigateView('history')} />
-			<IconButton label={t('upload.security')} onClick={() => navigateView('security')} align="right">
+			<OperationHistoryButton onOpen={() => navigateView('history')} current={view === 'history'} />
+			<IconButton label={t('upload.security')} onClick={() => navigateView('security')} current={view === 'security'} align="right">
 				<UserIcon />
 			</IconButton>
 		</>

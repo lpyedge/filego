@@ -212,12 +212,14 @@ export function MoreButton({
 export function MenuButton({
 	label,
 	menuLabel,
+	triggerLabel,
 	items,
 	variant = 'primary',
 	disabled,
 }: {
 	label: ReactNode;
 	menuLabel: string;
+	triggerLabel?: string;
 	items: MenuItem[];
 	variant?: 'primary' | 'secondary';
 	disabled?: boolean;
@@ -227,6 +229,7 @@ export function MenuButton({
 		<>
 			<Button
 				variant={variant}
+				ariaLabel={triggerLabel}
 				disabled={disabled}
 				ariaHasPopup="menu"
 				ariaExpanded={open !== null}

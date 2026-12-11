@@ -4,6 +4,7 @@ interface Common {
 	label: string;
 	children: ReactNode;
 	className?: string;
+	current?: boolean;
 	// Where the tooltip sits under the control; icons at the right edge of the page open it leftwards
 	align?: 'center' | 'right';
 }
@@ -14,16 +15,32 @@ type IconButtonProps = Common &
 // An icon-only control. The label is its accessible name and also its tooltip (shown on hover and on keyboard focus).
 // Size defaults to 36px; pass `[--iconbtn-size:1.75rem]` (28px) etc. to shrink it. Plain h-*/w-* classes must
 // not be used for this: they tie with the default in specificity and lose by stylesheet order.
-export function IconButton({ label, children, className = '', align = 'center', href, onClick, disabled }: IconButtonProps) {
-	const classes = `inline-flex h-[var(--iconbtn-size,2.25rem)] w-[var(--iconbtn-size,2.25rem)] items-center justify-center rounded-lg text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-2 focus-visible:outline-blue-500 disabled:opacity-40 disabled:hover:bg-transparent ${className}`;
+export function IconButton({
+	label,
+	children,
+	className = '',
+	align = 'center',
+	href,
+	onClick,
+	disabled,
+	current = false,
+}: IconButtonProps) {
+	const classes = `inline-flex h-[var(--iconbtn-size,2.25rem)] w-[var(--iconbtn-size,2.25rem)] items-center justify-center rounded-lg transition-colors hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-2 focus-visible:outline-blue-500 disabled:opacity-40 disabled:hover:bg-transparent ${current ? 'bg-blue-100 text-blue-800' : 'text-gray-600'} ${className}`;
 	return (
 		<span className="group relative inline-flex">
 			{href !== undefined ? (
-				<a href={href} aria-label={label} className={classes}>
+				<a href={href} aria-label={label} aria-current={current ? 'page' : undefined} className={classes}>
 					{children}
 				</a>
 			) : (
-				<button type="button" onClick={onClick} disabled={disabled} aria-label={label} className={classes}>
+				<button
+					type="button"
+					onClick={onClick}
+					disabled={disabled}
+					aria-label={label}
+					aria-current={current ? 'page' : undefined}
+					className={classes}
+				>
 					{children}
 				</button>
 			)}
