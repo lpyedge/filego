@@ -40,7 +40,6 @@ export function getUploadActivity() {
 }
 
 export const getActiveUploadId = () => snapshot.active?.id ?? null;
-export const getUploadRecords = () => snapshot.history;
 
 export function clearManagedUploadHistory(): boolean {
 	try {

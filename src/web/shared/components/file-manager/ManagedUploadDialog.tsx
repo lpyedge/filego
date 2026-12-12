@@ -89,8 +89,8 @@ export function ManagedUploadDialog({ onClose }: { onClose: () => void }) {
 					</ul>
 				</section>
 			)}
-			{!active && history.length === 0 && (
-				<p role="status" className="text-sm text-gray-700">
+			{history.length === 0 && (
+				<p role="status" className={`text-sm text-gray-700${active ? ' mt-5 border-t border-gray-200 pt-4' : ''}`}>
 					{t('myfiles.uploadHistoryEmpty')}
 				</p>
 			)}

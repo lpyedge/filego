@@ -156,7 +156,10 @@ test('upload activity separates transfer from saving and keeps local history aft
 	await signIn(page, request, clientIp);
 	await expect(page.getByText('Loading...')).toHaveCount(0);
 	const historyButton = page.getByRole('button', { name: 'Upload history', exact: true });
-	await expect(historyButton).toHaveCount(0);
+	const uploadsDialog = page.getByRole('dialog', { name: 'Uploads' });
+	await historyButton.click();
+	await expect(uploadsDialog.getByText('No upload history.')).toBeVisible();
+	await uploadsDialog.getByRole('button', { name: 'Close', exact: true }).click();
 
 	let release!: () => void;
 	const saving = new Promise<void>((resolve) => {
@@ -180,8 +183,9 @@ test('upload activity separates transfer from saving and keeps local history aft
 		expect(buttonBox?.x ?? 0).toBeGreaterThan((breadcrumbBox?.x ?? 0) + (breadcrumbBox?.width ?? 0) - 1);
 		await activeButton.click();
 		const dialog = page.getByRole('dialog', { name: 'Uploads' });
-		await expect(dialog.getByRole('status')).toHaveText('Finishing…');
-		await expect(dialog.getByRole('status').locator('svg')).toHaveCSS('animation-name', 'spin');
+		const uploadStatus = dialog.getByRole('status').filter({ hasText: 'Finishing…' });
+		await expect(uploadStatus).toBeVisible();
+		await expect(uploadStatus.locator('svg')).toHaveCSS('animation-name', 'spin');
 		await expect(dialog.getByRole('progressbar')).toHaveAttribute('value', '100');
 		await expect(dialog.getByText('0 of 1 files saved')).toBeVisible();
 		await expect(dialog.getByRole('button', { name: 'Cancel upload' })).toBeDisabled();
@@ -201,7 +205,9 @@ test('upload activity separates transfer from saving and keeps local history aft
 	await page.reload();
 	await expect(page.getByRole('heading', { name: 'My Files', level: 1 })).toBeVisible();
 	await ensureFilesView(page);
-	await expect(historyButton).toHaveCount(0);
+	await historyButton.click();
+	await expect(uploadsDialog.getByText('No upload history.')).toBeVisible();
+	await uploadsDialog.getByRole('button', { name: 'Close', exact: true }).click();
 	await revealEntry(page, name);
 });
 
@@ -226,7 +232,7 @@ test('cancelling an upload before saving leaves a local record without publishin
 		await dropFiles(page, [{ name, content: 'cancel upload' }]);
 		await page.getByRole('button', { name: 'Upload in progress' }).click();
 		await dialog.getByRole('button', { name: 'Cancel upload' }).click();
-		await expect(dialog.getByRole('status')).toHaveText('Cancelling…');
+		await expect(dialog.getByText('Cancelling…', { exact: true })).toBeVisible();
 	} finally {
 		release();
 	}

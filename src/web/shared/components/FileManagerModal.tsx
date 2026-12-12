@@ -54,7 +54,6 @@ import {
 	finishManagedUpload,
 	getActiveUploadId,
 	getUploadActivity,
-	getUploadRecords,
 	subscribeToUploads,
 	updateManagedUpload,
 } from '@/lib/upload-activity';
@@ -120,7 +119,6 @@ export function FileManager({
 	const [folderUpload, setFolderUpload] = useState<FolderUpload | null>(null);
 	const [showUploadActivity, setShowUploadActivity] = useState(false);
 	const activeUploadId = useSyncExternalStore(subscribeToUploads, getActiveUploadId);
-	const uploadHistory = useSyncExternalStore(subscribeToUploads, getUploadRecords);
 	const startedUpload = useRef<string | null>(null);
 	// Which "type a name" dialog is open: the New menu's folder and text-file entries share one
 	const [naming, setNaming] = useState<null | 'folder' | 'file'>(null);
@@ -1283,18 +1281,16 @@ export function FileManager({
 							: []
 					}
 				/>
-				{(activeUploadId || uploadHistory.length > 0) && (
-					<span className="relative inline-flex shrink-0">
-						<IconButton
-							label={t(activeUploadId ? 'myfiles.activeUpload' : 'myfiles.uploadHistory')}
-							onClick={() => setShowUploadActivity(true)}
-							align="right"
-						>
-							<UploadCloudIcon />
-						</IconButton>
-						{activeUploadId && <RunningTransferBadge label={t('myfiles.activeUpload')} />}
-					</span>
-				)}
+				<span className="relative inline-flex shrink-0">
+					<IconButton
+						label={t(activeUploadId ? 'myfiles.activeUpload' : 'myfiles.uploadHistory')}
+						onClick={() => setShowUploadActivity(true)}
+						align="right"
+					>
+						<UploadCloudIcon />
+					</IconButton>
+					{activeUploadId && <RunningTransferBadge label={t('myfiles.activeUpload')} />}
+				</span>
 			</div>
 			{showUploadActivity && <ManagedUploadDialog onClose={() => setShowUploadActivity(false)} />}
 			{atLocations && (
