@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { filesApi, FilesRequestError, type FileEntry } from '@/lib/files-api';
 import { useI18n } from '@/i18n/I18nProvider';
 
@@ -128,4 +128,44 @@ export function useDirectoryListing({
 	};
 
 	return { entries, setEntries, cursor, loading, expanded, setExpanded, load, reload, reset, toggleDir, loadMoreDir };
+}
+
+/** Search one directory from its first page; normal listing and expansion state stay independent. */
+export function useDirectorySearch(storageId: string, path: string, query: string, listing: FileEntry[] | null) {
+	const [attempt, setAttempt] = useState(0);
+	const enabled = query !== '';
+	const key = JSON.stringify([storageId, path, attempt]);
+	const [result, setResult] = useState<{ key: string; listing: FileEntry[] | null; entries: FileEntry[]; failed: boolean }>();
+	const retry = () => setAttempt((value) => value + 1);
+
+	useEffect(() => {
+		if (!enabled || !listing) return;
+		const controller = new AbortController();
+		const search = async () => {
+			const entries = new Map<string, FileEntry>();
+			const seen = new Set<string>();
+			let cursor: string | null = null;
+			try {
+				do {
+					const page = await filesApi.list(storageId, path, cursor ?? undefined, controller.signal);
+					for (const entry of page.entries) entries.set(entry.path, entry);
+					cursor = page.cursor;
+					if (cursor && seen.has(cursor)) throw new Error('Repeated directory cursor');
+					if (cursor) seen.add(cursor);
+				} while (cursor && !controller.signal.aborted);
+				if (!controller.signal.aborted) setResult({ key, listing, entries: [...entries.values()], failed: false });
+			} catch {
+				if (!controller.signal.aborted) setResult({ key, listing, entries: [], failed: true });
+			}
+		};
+		const timer = window.setTimeout(() => void search(), 200);
+		return () => {
+			window.clearTimeout(timer);
+			controller.abort();
+		};
+	}, [enabled, key, listing, path, storageId]);
+
+	const current = result?.key === key && result.listing === listing ? result : undefined;
+	const matches = useMemo(() => current?.entries.filter((entry) => entry.name.toLowerCase().includes(query)), [current, query]);
+	return { entries: matches, failed: current?.failed === true, retry, clear: () => setResult(undefined) };
 }

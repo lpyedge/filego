@@ -1,4 +1,4 @@
-import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Dialog } from '@/components/Dialog';
 import { IconButton } from '@/components/IconButton';
 import { DragGhost, GHOST_SIZE, configureGhost } from '@/components/file-manager/DragGhost';
@@ -28,14 +28,16 @@ import {
 	TrashIcon,
 	UploadCloudIcon,
 } from '@/components/Icons';
+import { RunningTransferBadge } from '@/components/TransferStatus';
 import { filesApi, FilesRequestError, type FileEntry, type StorageInfo } from '@/lib/files-api';
 import { appendRecord, getRunnerMode, runOperation, summarizeRecord } from '@/lib/operation-records';
 import { useOperationRecords } from '../hooks/useOperationRecords';
 import { rootItems } from '../../../shared/transfer-engine';
 import { FileRow, type FileRowApi } from './file-manager/FileRow';
-import { useDirectoryListing, type ExpandedDir } from './file-manager/useDirectoryListing';
+import { useDirectoryListing, useDirectorySearch, type ExpandedDir } from './file-manager/useDirectoryListing';
 import { useOsFileDrop } from './file-manager/useOsFileDrop';
 import { useSelection } from './file-manager/useSelection';
+import { ManagedUploadDialog } from './file-manager/ManagedUploadDialog';
 import { planDroppedUpload, runDroppedUpload, type DroppedFile, type DroppedGroup, type DroppedUploadResult } from '@/lib/drop-upload';
 import { storageTypeLabel } from '@/lib/storage-label';
 import { formatBytes } from '@/lib/format';
@@ -47,6 +49,16 @@ import { AuthRequestError } from '@/lib/auth-api';
 import { ClientError, codeKeyFor, messageKeyFor } from '@/lib/errors';
 import { copyText } from '@/lib/clipboard';
 import { useI18n } from '@/i18n/I18nProvider';
+import {
+	beginManagedUpload,
+	finishManagedUpload,
+	getActiveUploadId,
+	getUploadActivity,
+	getUploadRecords,
+	subscribeToUploads,
+	updateManagedUpload,
+} from '@/lib/upload-activity';
+import type { UploadHistoryRecord } from '@/lib/upload-history';
 
 interface FileManagerProps {
 	csrfToken: string;
@@ -106,7 +118,10 @@ export function FileManager({
 	const [message, setMessage] = useState<{ kind: 'error' | 'ok'; text: string } | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [folderUpload, setFolderUpload] = useState<FolderUpload | null>(null);
-	const uploading = useRef(false);
+	const [showUploadActivity, setShowUploadActivity] = useState(false);
+	const activeUploadId = useSyncExternalStore(subscribeToUploads, getActiveUploadId);
+	const uploadHistory = useSyncExternalStore(subscribeToUploads, getUploadRecords);
+	const startedUpload = useRef<string | null>(null);
 	// Which "type a name" dialog is open: the New menu's folder and text-file entries share one
 	const [naming, setNaming] = useState<null | 'folder' | 'file'>(null);
 	const [search, setSearch] = useState('');
@@ -178,11 +193,27 @@ export function FileManager({
 	const storage = storages.find((candidate) => candidate.id === storageId);
 	const writable = storage ? !storage.readOnly && storage.capabilities.writable : false;
 	// OS drop traversal is async. Ignore a drop that resolves after the user leaves its destination.
-	const uploadTarget = !atLocations && writable && !busy && !loading ? JSON.stringify([storageId, path, providersVersion]) : null;
+	const uploadTarget =
+		!atLocations && writable && !busy && !loading && !activeUploadId ? JSON.stringify([storageId, path, providersVersion]) : null;
 	const currentUploadTarget = useRef(uploadTarget);
 	useEffect(() => {
 		currentUploadTarget.current = uploadTarget;
 	}, [uploadTarget]);
+	const previousUpload = useRef(getUploadActivity().active);
+	useEffect(() => {
+		const previous = previousUpload.current;
+		previousUpload.current = getUploadActivity().active;
+		if (
+			!activeUploadId &&
+			previous &&
+			previous.id !== startedUpload.current &&
+			!atLocations &&
+			previous.storageId === storageId &&
+			previous.path === path
+		) {
+			void reload(storageId, path);
+		}
+	}, [activeUploadId, atLocations, path, reload, storageId]);
 	// Any reachable storage can be shared by live path.
 	const canShare = storage ? storage.available : false;
 	const segments = path === '' ? [] : path.split('/');
@@ -201,10 +232,12 @@ export function FileManager({
 		[sortKey, sortDir],
 	);
 	const sortList = useCallback((list: FileEntry[]): FileEntry[] => [...list].sort(compareEntries), [compareEntries]);
-	const visible = useMemo(() => {
-		const ordered = sortList(entries ?? []);
-		return search ? ordered.filter((entry) => entry.name.toLowerCase().includes(search.toLowerCase())) : ordered;
-	}, [entries, search, sortList]);
+	const query = atLocations ? '' : search.trim().toLowerCase();
+	const directorySearch = useDirectorySearch(storageId, path, query, entries);
+	const visible = useMemo(
+		() => sortList((query ? directorySearch.entries : entries) ?? []),
+		[directorySearch.entries, entries, query, sortList],
+	);
 	interface TreeNode {
 		entry: FileEntry;
 		depth: number;
@@ -227,14 +260,14 @@ export function FileManager({
 		const build = (list: FileEntry[], depth: number): TreeNode[] =>
 			list.map((entry) => {
 				const node: TreeNode = { entry, depth, index: register(entry), children: [] };
-				if (!search && entry.kind === 'directory' && expanded[entry.path]) {
+				if (!query && entry.kind === 'directory' && expanded[entry.path]) {
 					node.children = build(sortList(expanded[entry.path].entries), depth + 1);
 				}
 				return node;
 			});
-		const tree = build(search ? visible : sortList(entries ?? []), 0);
+		const tree = build(visible, 0);
 		return { flatTree: tree, flatEntries: flat, flatByPath: byPath };
-	}, [entries, visible, search, sortList, expanded]);
+	}, [visible, query, sortList, expanded]);
 
 	const {
 		selectedSet,
@@ -386,17 +419,59 @@ export function FileManager({
 	};
 
 	const runUpload = async (files: DroppedFile[], folder?: FolderUpload) => {
-		if (uploading.current || uploadTarget === null || currentUploadTarget.current !== uploadTarget) return;
-		uploading.current = true;
+		if (uploadTarget === null || currentUploadTarget.current !== uploadTarget) return;
+		const planned = folder
+			? folder.plan.filter(({ directory }) => folder.results.get(directory)?.status !== 'success').flatMap(({ files: group }) => group)
+			: files.map(({ file }) => file);
+		const id = crypto.randomUUID();
+		const signal = beginManagedUpload({
+			id,
+			provider: storage?.name ?? storageId,
+			storageId,
+			path,
+			directory: path,
+			label: planned[0]?.name ?? folder?.plan[0]?.directory.split('/').pop() ?? '',
+			fileCount: planned.length,
+			total: planned.reduce((sum, file) => sum + file.size, 0),
+			loaded: 0,
+			committedFiles: 0,
+			phase: 'starting',
+		});
+		if (!signal) return;
+		startedUpload.current = id;
 		setFolderUpload(folder ?? null);
 		setBusy(true);
 		setMessage({ kind: 'ok', text: t('myfiles.uploading') });
+		let committedBytes = 0;
+		let committedFiles = 0;
+		let outcome: UploadHistoryRecord['status'] = 'failed';
+		const uploadGroup = async (directory: string, groupFiles: File[]) => {
+			let groupCommitted = 0;
+			try {
+				await filesApi.upload(csrfToken, storageId, directory, groupFiles, signal, (progress) => {
+					groupCommitted = progress.committedFiles;
+					updateManagedUpload({
+						...progress,
+						directory,
+						loaded: committedBytes + progress.loaded,
+						committedFiles: committedFiles + groupCommitted,
+					});
+				});
+			} catch (error) {
+				signal.throwIfAborted();
+				throw error;
+			} finally {
+				committedBytes += groupFiles.slice(0, groupCommitted).reduce((sum, file) => sum + file.size, 0);
+				committedFiles += groupCommitted;
+			}
+		};
 		try {
 			if (folder) {
 				const results = await runDroppedUpload(
 					folder.plan,
 					folder.results,
 					async (directory) => {
+						updateManagedUpload({ phase: 'starting', directory, loaded: committedBytes, committedFiles });
 						try {
 							await filesApi.mkdir(csrfToken, storageId, directory);
 						} catch (error) {
@@ -405,10 +480,11 @@ export function FileManager({
 							if ((await filesApi.stat(storageId, directory))?.kind !== 'directory') throw error;
 						}
 					},
-					(directory, groupFiles) => filesApi.upload(csrfToken, storageId, directory, groupFiles),
+					uploadGroup,
 					async ({ directory, files: groupFiles }) => {
 						try {
 							for (const file of groupFiles) {
+								signal.throwIfAborted();
 								const target = directory === '' ? file.name : `${directory}/${file.name}`;
 								if ((await filesApi.stat(storageId, target)) !== null) return false;
 							}
@@ -417,26 +493,30 @@ export function FileManager({
 							return false;
 						}
 					},
+					signal,
 				);
 				setFolderUpload({ ...folder, results });
 				const failed = [...results.values()].some((result) => result.status === 'failed');
-				setMessage(failed ? null : { kind: 'ok', text: t('myfiles.uploaded') });
+				outcome = failed
+					? committedFiles > 0 || [...results.values()].some((result) => result.status === 'success')
+						? 'partial'
+						: 'failed'
+					: 'success';
+				if (!signal.aborted) setMessage(failed ? null : { kind: 'ok', text: t('myfiles.uploaded') });
 			} else {
-				await filesApi.upload(
-					csrfToken,
-					storageId,
-					path,
-					files.map(({ file }) => file),
-				);
+				await uploadGroup(path, planned);
+				outcome = 'success';
 				setMessage({ kind: 'ok', text: t('myfiles.uploaded') });
 			}
 		} catch (error) {
-			setMessage({ kind: 'error', text: `${failure(error)} ${t('myfiles.uploadPartialHint')}` });
+			if (committedFiles > 0) outcome = 'partial';
+			if (!signal.aborted) setMessage({ kind: 'error', text: `${failure(error)} ${t('myfiles.uploadPartialHint')}` });
 		} finally {
+			if (signal.aborted) setMessage({ kind: 'ok', text: t('myfiles.uploadCancelledHint') });
+			finishManagedUpload(signal.aborted ? 'cancelled' : outcome);
 			try {
 				await reload(storageId, path);
 			} finally {
-				uploading.current = false;
 				setBusy(false);
 			}
 		}
@@ -450,7 +530,7 @@ export function FileManager({
 		await runUpload([], { path, storageId, providersVersion, plan: planDroppedUpload(path, dirs, files), results: new Map() });
 	};
 
-	const osDrop = useOsFileDrop(writable && !busy && !loading, uploadTree);
+	const osDrop = useOsFileDrop(uploadTarget !== null, uploadTree);
 	const folderReport =
 		folderUpload?.path === path && folderUpload.storageId === storageId && folderUpload.providersVersion === providersVersion
 			? folderUpload
@@ -1061,7 +1141,7 @@ export function FileManager({
 		const exp = expanded[node.entry.path];
 		const isOpen = !!exp;
 		const toggle =
-			isDir && !search ? <FolderToggleButton open={isOpen} name={node.entry.name} onToggle={() => toggleDir(node.entry.path)} /> : null;
+			isDir && !query ? <FolderToggleButton open={isOpen} name={node.entry.name} onToggle={() => toggleDir(node.entry.path)} /> : null;
 		// Inline expansion renders as following sibling rows at one deeper level, never
 		// as a nested list: the checkbox column stays put while the icon-plus-text block
 		// indents, exactly like the retrieval listing lines its levels up.
@@ -1078,12 +1158,12 @@ export function FileManager({
 					shareDrag={shareDrag}
 					toggle={toggle}
 					depth={node.depth}
-					dirEmpty={isDir && isOpen && !search && !!exp && !exp.loading && node.children.length === 0}
+					dirEmpty={isDir && isOpen && !query && !!exp && !exp.loading && node.children.length === 0}
 					t={t}
 					locale={locale}
 					api={rowApi}
 				/>
-				{isDir && isOpen && !search && exp && (
+				{isDir && isOpen && !query && exp && (
 					<>
 						{node.children.map((child) => renderTreeNode(child))}
 						{exp.loading && (
@@ -1149,7 +1229,8 @@ export function FileManager({
 													? 'myfiles.folderUploadFailed'
 													: 'myfiles.folderUploadPending',
 										)}
-										{result?.status === 'failed' && `: ${failure(result.error)}`}
+										{result?.status === 'failed' &&
+											`: ${result.error instanceof Error && result.error.name === 'AbortError' ? t('myfiles.uploadCancelled') : failure(result.error)}`}
 									</li>
 								);
 							})}
@@ -1158,7 +1239,7 @@ export function FileManager({
 					{failedFolders > 0 && <p className="text-gray-700">{t('myfiles.folderUploadRetryHint')}</p>}
 					<div className="flex flex-wrap gap-2">
 						{uploadedFolders < folderReport.plan.length && (
-							<Button disabled={busy || loading || !writable} onClick={() => void runUpload([], folderReport)}>
+							<Button disabled={uploadTarget === null} onClick={() => void runUpload([], folderReport)}>
 								{t('myfiles.folderUploadRetry')}
 							</Button>
 						)}
@@ -1169,7 +1250,7 @@ export function FileManager({
 				</section>
 			)}
 
-			<div className="mb-3 flex flex-wrap items-center gap-2">
+			<div className="mb-3 flex items-center gap-2">
 				<IconButton
 					label={t('myfiles.refresh')}
 					onClick={() => {
@@ -1183,6 +1264,8 @@ export function FileManager({
 				</IconButton>
 				<Breadcrumbs
 					label="breadcrumb"
+					className="flex min-w-0 flex-1 flex-wrap items-center gap-1 text-sm"
+					truncate
 					home={
 						<button type="button" className="text-blue-700 hover:underline" disabled={busy} onClick={goToLocations}>
 							{t('myfiles.title')}
@@ -1200,7 +1283,20 @@ export function FileManager({
 							: []
 					}
 				/>
+				{(activeUploadId || uploadHistory.length > 0) && (
+					<span className="relative inline-flex shrink-0">
+						<IconButton
+							label={t(activeUploadId ? 'myfiles.activeUpload' : 'myfiles.uploadHistory')}
+							onClick={() => setShowUploadActivity(true)}
+							align="right"
+						>
+							<UploadCloudIcon />
+						</IconButton>
+						{activeUploadId && <RunningTransferBadge label={t('myfiles.activeUpload')} />}
+					</span>
+				)}
 			</div>
+			{showUploadActivity && <ManagedUploadDialog onClose={() => setShowUploadActivity(false)} />}
 			{atLocations && (
 				<div>
 					<p className="mb-2 text-sm text-gray-600">{t('myfiles.locationsHint')}</p>
@@ -1247,7 +1343,11 @@ export function FileManager({
 						<input
 							type="search"
 							value={search}
-							onChange={(event) => setSearch(event.target.value)}
+							onChange={(event) => {
+								clearSelection();
+								if (event.target.value.trim() === '') directorySearch.clear();
+								setSearch(event.target.value);
+							}}
 							aria-label={t('myfiles.search')}
 							placeholder={t('myfiles.searchShort')}
 							className="min-w-0 flex-1 rounded-md border border-gray-300 px-2 py-1.5 text-sm"
@@ -1299,7 +1399,7 @@ export function FileManager({
 									}
 									menuLabel={t('myfiles.new')}
 									items={newItems()}
-									disabled={busy || loading}
+									disabled={busy || loading || !!activeUploadId}
 								/>
 							</>
 						)}
@@ -1387,19 +1487,38 @@ export function FileManager({
 							{flatTree.map((node) => renderTreeNode(node))}
 						</ul>
 					</div>
-					<ListState
-						loading={entries === null && loading}
-						loadingLabel={t('common.loading')}
-						empty={entries !== null && flatEntries.length === 0}
-						emptyLabel={t('myfiles.empty')}
-						cursor={cursor}
-						onMore={(next) => load(storageId, path, next, false)}
-						moreLabel={t('myfiles.loadMore')}
-						loadingMore={loading}
-						disabled={busy}
-					/>
+					{query ? (
+						directorySearch.failed || (!loading && entries === null) ? (
+							<div className="flex flex-wrap items-center gap-2 py-3 text-sm">
+								<p role="status">{t('myfiles.searchFailed')}</p>
+								<Button size="sm" onClick={() => (entries === null ? void reload(storageId, path) : directorySearch.retry())}>
+									{t('myfiles.searchRetry')}
+								</Button>
+							</div>
+						) : (
+							<p role="status" className="py-3 text-sm text-gray-700">
+								{directorySearch.entries
+									? directorySearch.entries.length === 0
+										? t('myfiles.searchEmpty')
+										: t('myfiles.searchMatches', { count: directorySearch.entries.length })
+									: t('myfiles.searching')}
+							</p>
+						)
+					) : (
+						<ListState
+							loading={entries === null && loading}
+							loadingLabel={t('common.loading')}
+							empty={entries !== null && flatEntries.length === 0}
+							emptyLabel={t('myfiles.empty')}
+							cursor={cursor}
+							onMore={(next) => load(storageId, path, next, false)}
+							moreLabel={t('myfiles.loadMore')}
+							loadingMore={loading}
+							disabled={busy}
+						/>
+					)}
 					{/* Current folder at a glance: counts and bytes of what is already on screen. */}
-					{!atLocations && entries !== null && entries.length > 0 && (
+					{!query && !atLocations && entries !== null && entries.length > 0 && (
 						<p className="mt-2 text-xs tabular-nums text-gray-500">
 							{t('myfiles.summary', {
 								items: entries.length,

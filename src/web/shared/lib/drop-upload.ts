@@ -83,13 +83,16 @@ export async function runDroppedUpload(
 	mkdir: (directory: string) => Promise<void>,
 	upload: (directory: string, files: File[]) => Promise<void>,
 	checkRetry: (group: DroppedGroup) => Promise<boolean>,
+	signal?: AbortSignal,
 ): Promise<Map<string, DroppedUploadResult>> {
 	const results = new Map(previous);
 	for (const group of plan) {
+		if (signal?.aborted) break;
 		const { directory, createDirectory, files } = group;
 		const prior = previous.get(directory);
 		if (prior?.status === 'success') continue;
 		if (prior?.status === 'failed' && prior.stage === 'upload' && !(await checkRetry(group))) continue;
+		if (signal?.aborted) break;
 		let stage: 'mkdir' | 'upload' = 'mkdir';
 		try {
 			if (createDirectory) await mkdir(directory);

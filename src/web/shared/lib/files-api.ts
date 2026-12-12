@@ -290,10 +290,15 @@ export const filesApi = {
 		return (await write(csrfToken, '/api/admin/rclone/update', {})) as { version: string | null; updated: boolean };
 	},
 
-	async list(storageId: string, path: string, cursor?: string): Promise<{ entries: FileEntry[]; cursor: string | null }> {
+	async list(
+		storageId: string,
+		path: string,
+		cursor?: string,
+		signal?: AbortSignal,
+	): Promise<{ entries: FileEntry[]; cursor: string | null }> {
 		const query = new URLSearchParams({ storageId, path });
 		if (cursor) query.set('cursor', cursor);
-		const data = await request(`/api/admin/files?${query}`);
+		const data = await request(`/api/admin/files?${query}`, { signal });
 		return { entries: data.entries as FileEntry[], cursor: data.cursor as string | null };
 	},
 
@@ -454,15 +459,38 @@ export const filesApi = {
 	 * and multipart alike), with a session whose target is that directory. The server publishes the
 	 * staged files on Complete; no retrieval code is created.
 	 */
-	async upload(csrfToken: string, storageId: string, directory: string, files: File[], signal?: AbortSignal): Promise<void> {
+	async upload(
+		csrfToken: string,
+		storageId: string,
+		directory: string,
+		files: File[],
+		signal?: AbortSignal,
+		onProgress?: (progress: ManagedUploadProgress) => void,
+	): Promise<void> {
 		if (files.some((file) => file.size > MAX_MULTIPART_FILE_BYTES)) throw new ClientError('error.fileTooLargeMax');
 		if (new Set(files.map((file) => file.name)).size !== files.length) throw new ClientError('code.PATH_CONFLICT', 'PATH_CONFLICT');
 		const api = new FileGoAPI();
+		let committedBytes = 0;
+		let committedFiles = 0;
 		for (const batch of managedUploadBatches(files)) {
 			signal?.throwIfAborted();
+			onProgress?.({ phase: 'starting', loaded: committedBytes, committedFiles });
 			const session = await api.createUploadSession(csrfToken, { kind: 'files', storageId, directory });
 			try {
-				const { uploadedFiles } = await api.uploadContent(session.sessionId, session.uploadToken, batch, [], undefined, undefined, signal);
+				const batchBytes = batch.reduce((total, file) => total + file.size, 0);
+				const { uploadedFiles } = await api.uploadContent(
+					session.sessionId,
+					session.uploadToken,
+					batch,
+					[],
+					onProgress
+						? ({ loaded }) => onProgress({ phase: 'uploading', loaded: committedBytes + Math.min(batchBytes, loaded), committedFiles })
+						: undefined,
+					undefined,
+					signal,
+				);
+				signal?.throwIfAborted();
+				onProgress?.({ phase: 'saving', loaded: committedBytes + batchBytes, committedFiles });
 				const response = await fetch(`/api/upload-sessions/${session.sessionId}/complete`, {
 					method: 'POST',
 					headers: { Authorization: `Bearer ${session.uploadToken}`, 'Content-Type': 'application/json' },
@@ -471,6 +499,9 @@ export const filesApi = {
 				});
 				if (!response.ok) throw await failureFrom(response, 'error.complete');
 				await response.json();
+				committedBytes += batchBytes;
+				committedFiles += batch.length;
+				onProgress?.({ phase: 'saving', loaded: committedBytes, committedFiles });
 			} catch (error) {
 				// Best effort: completed batches stay in My Files; abandoned staging is cleaned by the scheduled job.
 				await api.cancelSession(session.sessionId, session.uploadToken).catch(() => undefined);
@@ -479,6 +510,12 @@ export const filesApi = {
 		}
 	},
 };
+
+export interface ManagedUploadProgress {
+	phase: 'starting' | 'uploading' | 'saving';
+	loaded: number;
+	committedFiles: number;
+}
 
 /** Copy / move history in the control plane: the same records from every browser. */
 export const transfersApi = {
