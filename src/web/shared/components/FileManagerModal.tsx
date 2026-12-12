@@ -36,7 +36,7 @@ import { FileRow, type FileRowApi } from './file-manager/FileRow';
 import { useDirectoryListing, type ExpandedDir } from './file-manager/useDirectoryListing';
 import { useOsFileDrop } from './file-manager/useOsFileDrop';
 import { useSelection } from './file-manager/useSelection';
-import { planDroppedUpload } from '@/lib/drop-upload';
+import { planDroppedUpload, runDroppedUpload, type DroppedFile, type DroppedGroup, type DroppedUploadResult } from '@/lib/drop-upload';
 import { storageTypeLabel } from '@/lib/storage-label';
 import { formatBytes } from '@/lib/format';
 import { Breadcrumbs, crumbPath } from '@/components/Breadcrumbs';
@@ -72,6 +72,14 @@ interface FileManagerModalProps extends FileManagerProps {
 
 type Preview = { entry: FileEntry; kind: PreviewKind } | null;
 
+interface FolderUpload {
+	path: string;
+	storageId: string;
+	providersVersion: number;
+	plan: DroppedGroup[];
+	results: Map<string, DroppedUploadResult>;
+}
+
 interface OpenMenu {
 	x: number;
 	y: number;
@@ -97,6 +105,8 @@ export function FileManager({
 	const [path, setPath] = useState(initialPath ?? '');
 	const [message, setMessage] = useState<{ kind: 'error' | 'ok'; text: string } | null>(null);
 	const [busy, setBusy] = useState(false);
+	const [folderUpload, setFolderUpload] = useState<FolderUpload | null>(null);
+	const uploading = useRef(false);
 	// Which "type a name" dialog is open: the New menu's folder and text-file entries share one
 	const [naming, setNaming] = useState<null | 'folder' | 'file'>(null);
 	const [search, setSearch] = useState('');
@@ -167,6 +177,12 @@ export function FileManager({
 
 	const storage = storages.find((candidate) => candidate.id === storageId);
 	const writable = storage ? !storage.readOnly && storage.capabilities.writable : false;
+	// OS drop traversal is async. Ignore a drop that resolves after the user leaves its destination.
+	const uploadTarget = !atLocations && writable && !busy && !loading ? JSON.stringify([storageId, path, providersVersion]) : null;
+	const currentUploadTarget = useRef(uploadTarget);
+	useEffect(() => {
+		currentUploadTarget.current = uploadTarget;
+	}, [uploadTarget]);
 	// Any reachable storage can be shared by live path.
 	const canShare = storage ? storage.available : false;
 	const segments = path === '' ? [] : path.split('/');
@@ -366,50 +382,82 @@ export function FileManager({
 			const cut = relative.lastIndexOf('/');
 			return { dir: cut < 0 ? '' : relative.slice(0, cut), file };
 		});
-		await uploadTree({ dirs: [...new Set(tree.map((item) => item.dir).filter(Boolean))], files: tree });
+		await uploadTree({ dirs: [], files: tree });
 	};
 
-	const uploadTree = async (dropped: { dirs: string[]; files: Array<{ dir: string; file: File }> }) => {
-		if (dropped.files.length === 0 && dropped.dirs.length === 0) return;
+	const runUpload = async (files: DroppedFile[], folder?: FolderUpload) => {
+		if (uploading.current || uploadTarget === null || currentUploadTarget.current !== uploadTarget) return;
+		uploading.current = true;
+		setFolderUpload(folder ?? null);
 		setBusy(true);
 		setMessage({ kind: 'ok', text: t('myfiles.uploading') });
 		try {
-			// Folder paths can never ride one upload session: recreate the dropped tree with
-			// explicit mkdirs first (an existing one answers 409 and is fine), then upload
-			// each directory's files through its own ordinary session.
-			const plan = planDroppedUpload(
-				path,
-				dropped.dirs,
-				dropped.files.map(({ dir, file }) => ({ dir, name: file.name })),
-			);
-			for (const directory of plan.mkdirs) {
-				try {
-					await filesApi.mkdir(csrfToken, storageId, directory);
-				} catch (error) {
-					if (!(error instanceof FilesRequestError) || error.status !== 409) throw error;
-				}
+			if (folder) {
+				const results = await runDroppedUpload(
+					folder.plan,
+					folder.results,
+					async (directory) => {
+						try {
+							await filesApi.mkdir(csrfToken, storageId, directory);
+						} catch (error) {
+							if (error instanceof FilesRequestError && error.status < 500 && error.status !== 409) throw error;
+							// A directory can be reused, but a conflicting file must never be mistaken for it.
+							if ((await filesApi.stat(storageId, directory))?.kind !== 'directory') throw error;
+						}
+					},
+					(directory, groupFiles) => filesApi.upload(csrfToken, storageId, directory, groupFiles),
+					async ({ directory, files: groupFiles }) => {
+						try {
+							for (const file of groupFiles) {
+								const target = directory === '' ? file.name : `${directory}/${file.name}`;
+								if ((await filesApi.stat(storageId, target)) !== null) return false;
+							}
+							return true;
+						} catch {
+							return false;
+						}
+					},
+				);
+				setFolderUpload({ ...folder, results });
+				const failed = [...results.values()].some((result) => result.status === 'failed');
+				setMessage(failed ? null : { kind: 'ok', text: t('myfiles.uploaded') });
+			} else {
+				await filesApi.upload(
+					csrfToken,
+					storageId,
+					path,
+					files.map(({ file }) => file),
+				);
+				setMessage({ kind: 'ok', text: t('myfiles.uploaded') });
 			}
-			const byDirectory = new Map<string, File[]>();
-			for (const { dir, file } of dropped.files) {
-				const directory = dir === '' ? path : path === '' ? dir : `${path}/${dir}`;
-				const list = byDirectory.get(directory);
-				if (list) list.push(file);
-				else byDirectory.set(directory, [file]);
-			}
-			for (const [directory, files] of byDirectory) {
-				await filesApi.upload(csrfToken, storageId, directory, files);
-			}
-			setMessage({ kind: 'ok', text: t('myfiles.uploaded') });
-			await reload(storageId, path);
 		} catch (error) {
 			setMessage({ kind: 'error', text: `${failure(error)} ${t('myfiles.uploadPartialHint')}` });
-			await reload(storageId, path);
 		} finally {
-			setBusy(false);
+			try {
+				await reload(storageId, path);
+			} finally {
+				uploading.current = false;
+				setBusy(false);
+			}
 		}
 	};
 
+	const uploadTree = async ({ dirs, files }: { dirs: string[]; files: DroppedFile[] }) => {
+		if (dirs.length === 0 && files.every(({ dir }) => dir === '')) {
+			if (files.length > 0) await runUpload(files);
+			return;
+		}
+		await runUpload([], { path, storageId, providersVersion, plan: planDroppedUpload(path, dirs, files), results: new Map() });
+	};
+
 	const osDrop = useOsFileDrop(writable && !busy && !loading, uploadTree);
+	const folderReport =
+		folderUpload?.path === path && folderUpload.storageId === storageId && folderUpload.providersVersion === providersVersion
+			? folderUpload
+			: null;
+	const distinctions = folderReport ? [...folderReport.results.values()] : [];
+	const uploadedFolders = distinctions.filter((result) => result.status === 'success').length;
+	const failedFolders = distinctions.length - uploadedFolders;
 
 	const confirmDeleteEntries = (targets: FileEntry[]) => {
 		if (targets.length === 0 || busy || loading) return;
@@ -1075,6 +1123,51 @@ export function FileManager({
 	return (
 		<>
 			{message && <Toast kind={message.kind} text={message.text} onClose={() => setMessage(null)} position="top" />}
+
+			{folderReport && folderReport.results.size > 0 && (
+				<section aria-label={t('myfiles.folderUploadResults')} className="mb-3 space-y-2 rounded-lg border border-gray-200 p-3 text-sm">
+					<p role="status" className="font-medium text-gray-900">
+						{t('myfiles.folderUploadSummary', {
+							done: uploadedFolders,
+							failed: failedFolders,
+							pending: folderReport.plan.length - distinctions.length,
+						})}
+					</p>
+					<details open={failedFolders > 0}>
+						<summary className="cursor-pointer">{t('myfiles.folderUploadResults')}</summary>
+						<ul className="mt-2 max-h-40 space-y-1 overflow-auto">
+							{folderReport.plan.map(({ directory }) => {
+								const result = folderReport.results.get(directory);
+								const status = result?.status;
+								return (
+									<li key={directory} className="break-all">
+										{directory ? `/${directory}` : '/'} —{' '}
+										{t(
+											status === 'success'
+												? 'myfiles.folderUploadDone'
+												: status === 'failed'
+													? 'myfiles.folderUploadFailed'
+													: 'myfiles.folderUploadPending',
+										)}
+										{result?.status === 'failed' && `: ${failure(result.error)}`}
+									</li>
+								);
+							})}
+						</ul>
+					</details>
+					{failedFolders > 0 && <p className="text-gray-700">{t('myfiles.folderUploadRetryHint')}</p>}
+					<div className="flex flex-wrap gap-2">
+						{uploadedFolders < folderReport.plan.length && (
+							<Button disabled={busy || loading || !writable} onClick={() => void runUpload([], folderReport)}>
+								{t('myfiles.folderUploadRetry')}
+							</Button>
+						)}
+						<Button disabled={busy} onClick={() => setFolderUpload(null)}>
+							{t('common.close')}
+						</Button>
+					</div>
+				</section>
+			)}
 
 			<div className="mb-3 flex flex-wrap items-center gap-2">
 				<IconButton

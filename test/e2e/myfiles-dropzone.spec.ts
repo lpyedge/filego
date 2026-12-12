@@ -105,3 +105,44 @@ test('dropping a local folder recreates its structure, including empty subfolder
 	expect(content).toBe('inside-a-dropped-folder');
 	rmSync(`/tmp/opencode/cdpdrop/${dir}`, { recursive: true, force: true });
 });
+
+test('folder upload reports partial results and retries unfinished directories only', async ({ page, request }, testInfo) => {
+	const clientIp = randomClientIp();
+	const headers = await ownerHeaders(request, clientIp);
+	await ensureE2EProvider(request, headers);
+	await signIn(page, request, clientIp);
+
+	const root = `retry-folders-${testInfo.project.name}-${Date.now().toString(36)}`;
+	const directories = ['first', 'second', 'third'].map((name) => `${root}/${name}`);
+	const attempts: string[] = [];
+	await page.route('**/api/upload-sessions', async (route) => {
+		const directory = route.request().postDataJSON()?.target?.directory;
+		if (!directories.includes(directory)) return route.continue();
+		attempts.push(directory);
+		if (directory === directories[1] && attempts.filter((attempt) => attempt === directory).length === 1) {
+			return route.fulfill({ status: 503, json: { code: 'STORAGE_UNAVAILABLE', error: 'Temporary failure' } });
+		}
+		return route.continue();
+	});
+	await page
+		.getByTestId('myfiles-dropzone')
+		.locator('input[webkitdirectory]')
+		.evaluate((input: any, dirs) => {
+			const browser = globalThis as any;
+			const transfer = new browser.DataTransfer();
+			for (const directory of dirs) {
+				const file = new browser.File([directory], 'contents.txt', { type: 'text/plain' });
+				Object.defineProperty(file, 'webkitRelativePath', { value: `${directory}/contents.txt` });
+				transfer.items.add(file);
+			}
+			input.files = transfer.files;
+			input.dispatchEvent(new browser.Event('change', { bubbles: true }));
+		}, directories);
+
+	const report = page.getByRole('region', { name: 'Folder upload details' });
+	await expect(report.getByRole('status')).toHaveText('2 completed, 1 failed, 1 not started');
+	await expect(report.getByText(`/${directories[2]} — Not started`)).toBeVisible();
+	await report.getByRole('button', { name: 'Retry unfinished folders' }).click();
+	await expect(report.getByRole('status')).toHaveText('4 completed, 0 failed, 0 not started');
+	expect(attempts).toEqual([directories[0], directories[1], directories[1], directories[2]]);
+});

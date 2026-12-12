@@ -1,24 +1,16 @@
-// Planning dropped folder uploads into My Files.
-//
-// The managed-files publish engine accepts one target directory per session and refuses
-// file names that carry a path, so a dropped folder cannot ride a single session. The
-// plan below recreates the folder structure with explicit mkdirs (shallow first, so every
-// parent exists before anything lands in it) and groups files by the directory they land
-// in; the caller then runs one ordinary upload session per group. Explicitly dropped
-// empty folders still get their mkdir even though they contribute no files.
 export interface DroppedFile {
 	/** Directory relative to the dropped roots, '' for top-level files. */
 	dir: string;
-	/** Bare file name, never containing '/'. */
-	name: string;
+	file: File;
 }
 
-export interface DroppedPlan {
-	/** Directories to create under the drop target, shallow first, de-duplicated. */
-	mkdirs: string[];
-	/** Files to upload, grouped by their full destination directory, in input order. */
-	groups: Array<{ directory: string; files: string[] }>;
+export interface DroppedGroup {
+	directory: string;
+	createDirectory: boolean;
+	files: File[];
 }
+
+export type DroppedUploadResult = { status: 'success' } | { status: 'failed'; stage: 'mkdir' | 'upload'; error: unknown };
 
 function joinPath(base: string, relative: string): string {
 	if (relative === '') return base;
@@ -29,22 +21,19 @@ function joinPath(base: string, relative: string): string {
 // structure: every directory is reported (so empty ones are recreated too), files carry
 // only their own name. The caller recreates the tree with mkdirs (see planDroppedUpload).
 // Bounded so one giant accidental drop cannot queue thousands of uploads.
-export async function collectDroppedTree(
-	items: DataTransferItemList,
-	maxFiles = 100,
-): Promise<{ dirs: string[]; files: Array<{ dir: string; file: File }> }> {
+export async function collectDroppedTree(items: DataTransferItemList, maxFiles = 100): Promise<{ dirs: string[]; files: DroppedFile[] }> {
 	const entries: FileSystemEntry[] = [];
 	for (const item of Array.from(items)) {
 		const entry = item.webkitGetAsEntry?.();
 		if (entry) entries.push(entry);
 	}
 	const dirs: string[] = [];
-	const files: Array<{ dir: string; file: File }> = [];
+	const files: DroppedFile[] = [];
 	const walk = async (entry: FileSystemEntry, base: string): Promise<void> => {
 		if (files.length >= maxFiles) return;
 		if (entry.isFile) {
 			const file = await new Promise<File | null>((resolve) => (entry as FileSystemFileEntry).file(resolve, () => resolve(null)));
-			if (file) files.push({ dir: base, file: new File([file], file.name, { type: file.type }) });
+			if (file) files.push({ dir: base, file });
 			return;
 		}
 		if (entry.isDirectory) {
@@ -68,29 +57,49 @@ export async function collectDroppedTree(
 	return { dirs, files };
 }
 
-export function planDroppedUpload(basePath: string, dirs: string[], files: DroppedFile[]): DroppedPlan {
-	const mkdirs: string[] = [];
-	const seen = new Set<string>();
-	const addChain = (relativeDir: string): void => {
-		if (relativeDir === '') return;
-		let prefix = '';
-		for (const segment of relativeDir.split('/')) {
-			prefix = prefix === '' ? segment : `${prefix}/${segment}`;
-			const full = joinPath(basePath, prefix);
-			if (!seen.has(full)) {
-				seen.add(full);
-				mkdirs.push(full);
-			}
-		}
+/** One group per destination, with parents before children and empty folders included. */
+export function planDroppedUpload(basePath: string, dirs: string[], files: DroppedFile[]): DroppedGroup[] {
+	const groups = new Map<string, DroppedGroup>();
+	const add = (relative: string): DroppedGroup => {
+		const existing = groups.get(relative);
+		if (existing) return existing;
+		const split = relative.lastIndexOf('/');
+		if (split >= 0) add(relative.slice(0, split));
+		const group: DroppedGroup = { directory: joinPath(basePath, relative), createDirectory: relative !== '', files: [] };
+		groups.set(relative, group);
+		return group;
 	};
-	for (const dir of dirs) addChain(dir);
-	const groups = new Map<string, string[]>();
-	for (const file of files) {
-		addChain(file.dir);
-		const directory = joinPath(basePath, file.dir);
-		const names = groups.get(directory);
-		if (names) names.push(file.name);
-		else groups.set(directory, [file.name]);
+	for (const dir of dirs) {
+		if (dir !== '') add(dir);
 	}
-	return { mkdirs, groups: [...groups.entries()].map(([directory, files]) => ({ directory, files })) };
+	for (const { dir, file } of files) add(dir).files.push(file);
+	return [...groups.values()];
+}
+
+/** Stop at the first error. An attempted upload can have written files even when it throws. */
+export async function runDroppedUpload(
+	plan: readonly DroppedGroup[],
+	previous: ReadonlyMap<string, DroppedUploadResult>,
+	mkdir: (directory: string) => Promise<void>,
+	upload: (directory: string, files: File[]) => Promise<void>,
+	checkRetry: (group: DroppedGroup) => Promise<boolean>,
+): Promise<Map<string, DroppedUploadResult>> {
+	const results = new Map(previous);
+	for (const group of plan) {
+		const { directory, createDirectory, files } = group;
+		const prior = previous.get(directory);
+		if (prior?.status === 'success') continue;
+		if (prior?.status === 'failed' && prior.stage === 'upload' && !(await checkRetry(group))) continue;
+		let stage: 'mkdir' | 'upload' = 'mkdir';
+		try {
+			if (createDirectory) await mkdir(directory);
+			stage = 'upload';
+			if (files.length > 0) await upload(directory, files);
+			results.set(directory, { status: 'success' });
+		} catch (error) {
+			results.set(directory, { status: 'failed', stage, error });
+			break;
+		}
+	}
+	return results;
 }

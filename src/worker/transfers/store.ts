@@ -177,7 +177,7 @@ export async function getTransferWithEtag(bucket: R2Bucket, id: string): Promise
 export interface PutTransferOptions {
 	// Compare-and-swap: only write when the stored object still has this etag (the one returned by
 	// getTransferWithEtag). A mismatch throws 409 TRANSFER_CONFLICT instead of overwriting.
-	// Omit for an unconditional write (create, settle, server runner). `null` means "must not exist".
+	// Omit for an unconditional write (create, server runner). `null` means "must not exist".
 	expectedEtag?: string | null;
 }
 
@@ -215,17 +215,24 @@ export async function deleteTransfer(bucket: R2Bucket, id: string): Promise<void
 	await bucket.delete(key(id));
 }
 
-export async function listTransfers(bucket: R2Bucket): Promise<StoredTransfer[]> {
-	const found: StoredTransfer[] = [];
+export async function listTransfersWithEtags(bucket: R2Bucket): Promise<Array<{ record: StoredTransfer; etag: string | null }>> {
+	const found: Array<{ record: StoredTransfer; etag: string | null }> = [];
 	let cursor: string | undefined;
 	do {
 		const page = await bucket.list({ prefix: PREFIX, cursor, limit: 200 });
-		const stored = await Promise.all(page.objects.map((object) => readStored(bucket, object.key.slice(PREFIX.length, -'.json'.length))));
+		// The listing can predate the body reads, so use the ETag from each GET.
+		const stored = await Promise.all(
+			page.objects.map((object) => readStoredWithEtag(bucket, object.key.slice(PREFIX.length, -'.json'.length))),
+		);
 		// Corrupt records arrive as placeholders (files empty, corrupt flag set): still listed, never dropped
-		for (const record of stored) if (record) found.push(record);
+		for (const { record, etag } of stored) if (record) found.push({ record, etag });
 		cursor = page.truncated ? page.cursor : undefined;
 	} while (cursor);
-	return found.sort((a, b) => b.createdAt - a.createdAt);
+	return found.sort((a, b) => b.record.createdAt - a.record.createdAt);
+}
+
+export async function listTransfers(bucket: R2Bucket): Promise<StoredTransfer[]> {
+	return (await listTransfersWithEtags(bucket)).map(({ record }) => record);
 }
 
 /** Keeps the history bounded: only finished records count, an unfinished one is never evicted to make room. */

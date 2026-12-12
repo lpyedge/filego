@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { apiHeaders, ensureDirectory, ensureReviewProvider, REVIEW_ID } from './helpers';
 
 test.use({ locale: 'en-US' });
 
@@ -14,7 +15,10 @@ test('hash-free paths open each view directly', async ({ page }) => {
 	}
 });
 
-test('deep link opens a provider folder for management', async ({ page }) => {
+test('deep link opens a provider folder for management', async ({ page, request }) => {
+	const headers = await apiHeaders(request);
+	await ensureReviewProvider(request, headers);
+	await ensureDirectory(request, headers, REVIEW_ID, 'docs');
 	await page.goto('/portal/files/e2e-review/docs?lang=en');
 	await expect(page.getByTestId('myfiles-dropzone')).toBeVisible();
 	// Breadcrumb shows the provider with the open folder.
@@ -27,7 +31,10 @@ test('deep link opens a provider folder for management', async ({ page }) => {
 	await expect(page.getByRole('heading', { name: 'My Files', level: 1 })).toBeVisible();
 });
 
-test('in-app navigation mirrors to the address bar and back works', async ({ page }) => {
+test('in-app navigation mirrors to the address bar and back works', async ({ page, request }) => {
+	const headers = await apiHeaders(request);
+	await ensureReviewProvider(request, headers);
+	await ensureDirectory(request, headers, REVIEW_ID, 'nest');
 	await page.goto('/portal/?lang=en');
 	await page.getByRole('button', { name: 'Providers', exact: true }).click();
 	await expect.poll(async () => new URL(page.url()).pathname, { timeout: 10000 }).toBe('/portal/providers');

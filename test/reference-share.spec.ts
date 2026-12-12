@@ -86,7 +86,15 @@ describe('reference shares', () => {
 		expect(shares).toHaveLength(1);
 		expect((await retrieve(code)).status).toBe(200);
 		expect((await change({ shareDecision: decision, shareIds: [] })).status).toBe(409);
-		expect((await change({ shareDecision: decision, shareIds: shares.map((share) => share.sessionId).sort() })).status).toBe(200);
+		const shareIds = shares.map((share) => share.sessionId).sort();
+		if (decision === 'revoke') {
+			expect((await change({ shareDecision: 'revoke', shareIds })).status).toBe(409);
+			expect((await retrieve(code)).status).toBe(200);
+			expect((await admin(owner, `/api/admin/shares/${shareIds[0]}`, { method: 'DELETE' })).status).toBe(200);
+			expect((await change()).status).toBe(200);
+		} else {
+			expect((await change({ shareDecision: 'keep', shareIds })).status).toBe(200);
+		}
 		expect((await retrieve(code)).status).toBe(decision === 'keep' ? 200 : 404);
 		expect(await (await userBucket().get('mounts/r2/report.txt'))?.text()).toBe('old');
 	});
@@ -134,7 +142,7 @@ describe('reference shares', () => {
 		const oldIds = (JSON.parse(initialError.error) as { sessionId: string }[]).map((item) => item.sessionId).sort();
 		const second = await createShare(owner, ['second.txt']);
 
-		const stale = await update({ root: 'mounts/changed/', shareDecision: 'revoke', shareIds: oldIds });
+		const stale = await update({ root: 'mounts/changed/', shareDecision: 'keep', shareIds: oldIds });
 		expect(stale.status).toBe(409);
 		const staleError = (await stale.json()) as { code: string; error: string };
 		expect(staleError.code).toBe('SHARES_CONFIRMATION_REQUIRED');
@@ -145,8 +153,13 @@ describe('reference shares', () => {
 		const provider = await admin(owner, '/api/admin/storages/r2');
 		expect(((await provider.json()) as { definition: { root: string } }).definition.root).toBe('mounts/r2/');
 
-		expect((await update({ root: 'mounts/changed/', shareDecision: 'revoke', shareIds: currentIds })).status).toBe(200);
+		expect((await admin(owner, `/api/admin/shares/${oldIds[0]}`, { method: 'DELETE' })).status).toBe(200);
+		expect((await update({ root: 'mounts/changed/' })).status).toBe(409);
 		expect((await retrieve(first.code)).status).toBe(404);
+		expect((await retrieve(second.code)).status).toBe(200);
+		const secondId = currentIds.find((id) => id !== oldIds[0]);
+		expect((await admin(owner, `/api/admin/shares/${secondId}`, { method: 'DELETE' })).status).toBe(200);
+		expect((await update({ root: 'mounts/changed/' })).status).toBe(200);
 		expect((await retrieve(second.code)).status).toBe(404);
 	});
 
@@ -446,11 +459,12 @@ describe('mixed chests: staged uploads always download, references follow their 
 		expect(pendingBody.code).toBe('SHARES_CONFIRMATION_REQUIRED');
 		const shareIds = (JSON.parse(pendingBody.error) as { sessionId: string }[]).map((item) => item.sessionId).sort();
 		expect(shareIds).toEqual([session.sessionId]);
+		expect((await admin(owner, `/api/admin/shares/${session.sessionId}`, { method: 'DELETE' })).status).toBe(200);
 		expect(
 			(
 				await admin(owner, '/api/admin/storages/photos', {
 					method: 'PATCH',
-					body: { root: 'mounts/other/', shareDecision: 'revoke', shareIds },
+					body: { root: 'mounts/other/' },
 				})
 			).status,
 		).toBe(200);

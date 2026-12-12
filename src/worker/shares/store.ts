@@ -152,12 +152,12 @@ export const SHARES_PAGE_MAX = 50;
  * and corrupt records are skipped (never repaired here), so a page may hold fewer than `limit` entries
  * even when more follow; keep following `cursor` until it is null.
  */
-export async function listShares(
+export async function listLiveChests(
 	bucket: R2Bucket,
 	now: number,
 	limit: number,
 	cursor?: string,
-): Promise<{ shares: ShareSummary[]; cursor: string | null }> {
+): Promise<{ chests: { code: string; chest: ChestManifest }[]; cursor: string | null }> {
 	let page: R2Objects;
 	try {
 		page = await bucket.list({ prefix: 'codes/', limit, cursor });
@@ -165,7 +165,7 @@ export async function listShares(
 		if (cursor !== undefined) throw new ApiError(400, 'INVALID_CURSOR', 'Invalid listing cursor');
 		throw storageUnavailable(error);
 	}
-	const shares: ShareSummary[] = [];
+	const chests: { code: string; chest: ChestManifest }[] = [];
 	for (const object of page.objects) {
 		const code = object.key.slice('codes/'.length);
 		let manifest: ChestManifest | null;
@@ -176,10 +176,22 @@ export async function listShares(
 			throw storageUnavailable(error);
 		}
 		const chest = manifest ? await verifyChest(bucket, manifest, code, now) : null;
-		if (!chest) continue;
+		if (chest) chests.push({ code, chest });
+	}
+	return { chests, cursor: page.truncated ? page.cursor : null };
+}
+
+export async function listShares(
+	bucket: R2Bucket,
+	now: number,
+	limit: number,
+	cursor?: string,
+): Promise<{ shares: ShareSummary[]; cursor: string | null }> {
+	const page = await listLiveChests(bucket, now, limit, cursor);
+	const shares = page.chests.map(({ code, chest }) => {
 		const dirCount = chest.files.filter((file) => file.kind === 'directory').length;
 		const fileCount = chest.files.length - dirCount;
-		shares.push({
+		return {
 			sessionId: chest.sessionId,
 			retrievalCode: code,
 			createdAt: chest.createdAt,
@@ -188,9 +200,9 @@ export async function listShares(
 			dirCount,
 			totalSize: chest.files.reduce((sum, file) => sum + file.size, 0),
 			title: typeof chest.title === 'string' && chest.title !== '' ? chest.title : null,
-		});
-	}
-	return { shares, cursor: page.truncated ? page.cursor : null };
+		};
+	});
+	return { shares, cursor: page.cursor };
 }
 
 function storageUnavailable(error: unknown): ApiError {

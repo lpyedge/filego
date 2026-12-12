@@ -9,7 +9,7 @@ import {
 	deleteTransfer,
 	getTransfer,
 	getTransferWithEtag,
-	listTransfers,
+	listTransfersWithEtags,
 	parseDrivenTransfer,
 	parseNewTransfer,
 	pruneTransfers,
@@ -34,12 +34,21 @@ async function currentRecords(env: Env): Promise<OperationRecord[]> {
 	const now = getCurrentTimestamp() * 1000;
 	const runner = env.TRANSFER_RUNNER;
 	const records: OperationRecord[] = [];
-	for (const stored of await listTransfers(env.R2_STORAGE)) {
+	for (const { record: stored, etag } of await listTransfersWithEtags(env.R2_STORAGE)) {
 		const alive = runner ? runner.isActive(stored.id) : !!stored.driver && now - stored.driver.at < DRIVER_LEASE_MS;
 		const live = runner?.snapshot(stored.id);
-		const settled = live ?? settleIfAbandoned(stored, alive);
-		if (settled !== stored && !live) await putTransfer(env.R2_STORAGE, settled as StoredTransfer);
-		const { driver: _driver, ...record } = settled as StoredTransfer;
+		const settled = live ?? (etag === null ? stored : settleIfAbandoned(stored, alive));
+		let current: StoredTransfer | null = settled;
+		if (!live && settled !== stored && etag !== null) {
+			try {
+				await putTransfer(env.R2_STORAGE, settled, { expectedEtag: etag });
+			} catch (error) {
+				if (!(error instanceof ApiError) || error.code !== 'TRANSFER_CONFLICT') throw error;
+				current = await getTransfer(env.R2_STORAGE, stored.id);
+			}
+		}
+		if (!current) continue;
+		const { driver: _driver, ...record } = current;
 		void _driver;
 		records.push(record);
 	}

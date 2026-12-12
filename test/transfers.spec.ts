@@ -386,6 +386,52 @@ describe('copy / move records on the server', () => {
 			expect(((await getTransfer(bucket, record.id)) as StoredTransfer).name).toBe('newer');
 		});
 
+		it.each(['updated', 'deleted'])('does not settle a stale snapshot after the record is %s', async (change) => {
+			const record = await create(owner, newRecord([item('a.txt')]));
+			const stale = {
+				...running(record),
+				driver: { id: 'tab-a', at: Date.now() - DRIVER_LEASE_MS - 1000 },
+			};
+			const progress = { ...stale, files: stale.files.map((file) => ({ ...file, copiedBytes: 42 })) };
+			const storage = env.R2_STORAGE as unknown as R2Bucket;
+			await putTransfer(storage, stale);
+			const transferKey = `transfers/${record.id}.json`;
+			let attemptedSettlement = false;
+			const wrapped = new Proxy(storage, {
+				get(target, prop) {
+					if (prop === 'put') {
+						return async (...args: Parameters<R2Bucket['put']>) => {
+							if (args[0] === transferKey && !attemptedSettlement) {
+								attemptedSettlement = true;
+								// The history request has read the stale record and is about to write it.
+								if (change === 'updated') expect((await drive(record.id, progress, 'tab-b')).status).toBe(200);
+								else await target.delete(transferKey);
+							}
+							return target.put(...args);
+						};
+					}
+					const value: unknown = Reflect.get(target, prop, target);
+					return typeof value === 'function' ? value.bind(target) : value;
+				},
+			});
+			(env as unknown as Record<string, unknown>).R2_STORAGE = wrapped;
+			try {
+				const { records } = await list(owner);
+				expect(attemptedSettlement).toBe(true);
+				const persisted = await getTransfer(storage, record.id);
+				if (change === 'updated') {
+					expect(records).toEqual([expect.objectContaining({ active: true, files: progress.files })]);
+					expect(records[0]).not.toHaveProperty('driver');
+					expect(persisted).toMatchObject({ active: true, driver: { id: 'tab-b' }, files: progress.files });
+				} else {
+					expect(records).toEqual([]);
+					expect(persisted).toBeNull();
+				}
+			} finally {
+				(env as unknown as Record<string, unknown>).R2_STORAGE = storage;
+			}
+		});
+
 		it('lets an out-of-date tab re-drive a record after it was settled as interrupted', async () => {
 			// Documented choice: re-drive after settle resurrects the record as running, so the tab
 			// retries what the settle marked failed — instead of forcing the tab to refetch with a 409.

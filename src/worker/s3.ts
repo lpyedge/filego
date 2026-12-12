@@ -34,6 +34,8 @@ export interface S3Config {
 const xml = new XMLParser({
 	ignoreAttributes: true,
 	parseTagValue: false,
+	// Some S3-compatible servers serialize quoted ETags as numeric XML references (&#34;).
+	htmlEntities: true,
 	// S3 list/ multipart responses repeat elements; the fields read here must always be arrays
 	isArray: (name) => name === 'Contents' || name === 'CommonPrefixes' || name === 'Error',
 });

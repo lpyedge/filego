@@ -1,10 +1,8 @@
-import { test, expect } from '@playwright/test';
-import { apiHeaders, openProvider } from './helpers';
+import { test, expect, type APIRequestContext } from '@playwright/test';
+import { apiHeaders, deleteFixture, ensureReviewProvider, openProvider, REVIEW_ID, uploadText } from './helpers';
 import { openShareWindow } from '../owner';
 
 test.use({ locale: 'en-US' });
-
-const REVIEW_ID = 'e2e-review';
 
 /** Pages through Share records until the given code is on screen. */
 async function findShareRow(page: any, code: string) {
@@ -32,35 +30,14 @@ async function findShareRow(page: any, code: string) {
 }
 
 /** Seeds one managed file through the upload-session API. Idempotent: clears leftovers first. */
-async function seedFile(request: any, headers: Record<string, string>, path: string, content: string): Promise<void> {
-	await request.post('/api/admin/files/delete', { headers, data: { storageId: REVIEW_ID, path, recursive: true } }).catch(() => undefined);
-	const started = await request.post('/api/upload-sessions', {
-		headers,
-		data: { target: { kind: 'files', storageId: REVIEW_ID, directory: '' } },
-	});
-	expect(started.ok()).toBeTruthy();
-	const { sessionId, uploadToken } = (await started.json()) as any;
-	const uploaded = await request.post(`/api/upload-sessions/${sessionId}/files`, {
-		headers: { Authorization: `Bearer ${uploadToken}` },
-		multipart: {
-			files: {
-				name: path.split('/').pop() as string,
-				mimeType: 'text/plain',
-				buffer: Buffer.from(content),
-			},
-		},
-	});
-	expect(uploaded.ok()).toBeTruthy();
-	const { uploadedFiles } = (await uploaded.json()) as any;
-	const done = await request.post(`/api/upload-sessions/${sessionId}/complete`, {
-		headers: { Authorization: `Bearer ${uploadToken}`, 'Content-Type': 'application/json' },
-		data: { fileIds: uploadedFiles.map((f: any) => f.fileId) },
-	});
-	expect(done.ok()).toBeTruthy();
+async function seedFile(request: APIRequestContext, headers: Record<string, string>, name: string, content: string): Promise<void> {
+	await deleteFixture(request, headers, REVIEW_ID, name);
+	await uploadText(request, headers, REVIEW_ID, '', name, content);
 }
 
 test('shares: create from My Files, retrieve, download, revoke', async ({ page, request }) => {
 	const headers = await apiHeaders(request);
+	await ensureReviewProvider(request, headers);
 	await seedFile(request, headers, 'live-share.txt', 'live share bytes');
 	await page.goto('/portal/?lang=en');
 	await openProvider(page, REVIEW_ID);
@@ -75,7 +52,6 @@ test('shares: create from My Files, retrieve, download, revoke', async ({ page, 
 	const link = page.locator('textarea[readonly]').first();
 	await expect(link).toHaveValue(/\/retrieve\/#[A-HJ-NP-Z0-9]{8}$/);
 	const code = (await link.inputValue()).slice(-8);
-	console.log(`live share code left for review: ${code}`);
 
 	// Public retrieve lists it and downloads the exact bytes.
 	await page.goto(`/retrieve/?lang=en#${code}`);
@@ -110,16 +86,12 @@ test('shares: create from My Files, retrieve, download, revoke', async ({ page, 
 	await page.getByRole('button', { name: 'Upload & Generate Code', exact: true }).click();
 	const link2 = page.locator('textarea[readonly]').first();
 	await expect(link2).toHaveValue(/\/retrieve\/#[A-HJ-NP-Z0-9]{8}$/);
-	const liveCode = (await link2.inputValue()).slice(-8);
-	console.log(`live share code left LIVE for review: ${liveCode}`);
 
 	// A two-file share exercises the retrieve page's whole-zip download.
-	// Re-seed both files so the run is repeatable regardless of order.
-	await seedFile(request, headers, 'hello.txt', 'hello live e2e reviewed');
-	await seedFile(request, headers, 'live-share.txt', 'live share bytes');
+	await seedFile(request, headers, 'live-share-zip.txt', 'second file for the live share zip');
 	await page.goto('/portal/?lang=en');
 	await openProvider(page, REVIEW_ID);
-	await page.locator('[data-entry-row="hello.txt"]').getByRole('checkbox').check();
+	await page.locator('[data-entry-row="live-share-zip.txt"]').getByRole('checkbox').check();
 	await page.locator('[data-entry-row="live-share.txt"]').getByRole('checkbox').check();
 	await page.getByRole('toolbar').getByRole('button', { name: 'Share', exact: true }).click();
 	await openShareWindow(page);
@@ -128,8 +100,7 @@ test('shares: create from My Files, retrieve, download, revoke', async ({ page, 
 	await expect(link3).toHaveValue(/\/retrieve\/#[A-HJ-NP-Z0-9]{8}$/);
 	const zipCode = (await link3.inputValue()).slice(-8);
 	await page.goto(`/retrieve/?lang=en#${zipCode}`);
-	await page.getByRole('button', { name: 'Download all', exact: true }).click();
-	const [zip] = await Promise.all([page.waitForEvent('download')]);
+	const [zip] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download all', exact: true }).click()]);
 	expect(zip.suggestedFilename()).toMatch(/\.zip$/);
 	const zipPath = await zip.path();
 	expect(zipPath).toBeTruthy();
@@ -137,15 +108,16 @@ test('shares: create from My Files, retrieve, download, revoke', async ({ page, 
 	const magic = readZip(zipPath as string).subarray(0, 4);
 	expect(magic[0]).toBe(0x50);
 	expect(magic[1]).toBe(0x4b);
-	console.log(`second live share (zip-checked) left LIVE for review: ${zipCode}`);
 });
 
 test('share expiry can be extended and shortened from Share records, then revoked', async ({ page, request }) => {
 	const headers = await apiHeaders(request);
+	await ensureReviewProvider(request, headers);
+	await seedFile(request, headers, 'live-expiry.txt', 'live share expiry fixture');
 	// A 1-day share can be extended outward (a permanent one already outlasts any choice).
 	const created = await request.post('/api/admin/files/share', {
 		headers,
-		data: { storageId: REVIEW_ID, paths: ['live-share.txt'], validityDays: 1 },
+		data: { storageId: REVIEW_ID, paths: ['live-expiry.txt'], validityDays: 1 },
 	});
 	expect(created.ok()).toBeTruthy();
 	const { retrievalCode } = (await created.json()) as any;
@@ -179,7 +151,9 @@ test('share expiry can be extended and shortened from Share records, then revoke
 });
 
 test('cross-provider share lists and downloads from both mounts', async ({ page, request }) => {
-	await apiHeaders(request);
+	const headers = await apiHeaders(request);
+	await ensureReviewProvider(request, headers);
+	await seedFile(request, headers, 'live-cross-share.txt', 'live cross-provider share bytes');
 	// One file on the builtin r2 mount, one on the review mount. The composer
 	// accepts drops from different providers into one share.
 	const dropIntoComposer = async (storageId: string, path: string, name: string, kind: 'file' | 'directory' = 'file') => {
@@ -202,7 +176,7 @@ test('cross-provider share lists and downloads from both mounts', async ({ page,
 	await openProvider(page, REVIEW_ID);
 	// On a narrow screen the share window starts collapsed into a bubble
 	await openShareWindow(page);
-	await dropIntoComposer(REVIEW_ID, 'live-share.txt', 'live-share.txt');
+	await dropIntoComposer(REVIEW_ID, 'live-cross-share.txt', 'live-cross-share.txt');
 	await expect(page.getByText('Shared items (1)')).toBeVisible();
 	// On a narrow screen the open window covers the page: collapse it into the bubble to browse on
 	const collapse = page.getByRole('button', { name: 'Collapse share window', exact: true });
@@ -221,9 +195,8 @@ test('cross-provider share lists and downloads from both mounts', async ({ page,
 	const link = page.locator('textarea[readonly]').first();
 	await expect(link).toHaveValue(/\/retrieve\/#[A-HJ-NP-Z0-9]{8}$/);
 	const code = (await link.inputValue()).slice(-8);
-	console.log(`live CROSS-PROVIDER share left LIVE for review: ${code}`);
 	await page.goto(`/retrieve/?lang=en#${code}`);
-	await expect(page.getByText('live-share.txt')).toBeVisible();
+	await expect(page.getByText('live-cross-share.txt')).toBeVisible();
 	await expect(page.getByText('seed-a.txt')).toBeVisible();
 	const seen: Record<string, string> = {};
 	for (let i = 0; i < 2; i++) {
@@ -235,6 +208,6 @@ test('cross-provider share lists and downloads from both mounts', async ({ page,
 		const { readFileSync } = await import('node:fs');
 		seen[download.suggestedFilename()] = readFileSync(saved as string, 'utf8');
 	}
-	expect(seen['live-share.txt']).toBe('live share bytes');
+	expect(seen['live-cross-share.txt']).toBe('live cross-provider share bytes');
 	expect((seen['seed-a.txt'] ?? '').length).toBeGreaterThan(0);
 });

@@ -5,7 +5,7 @@ import { filesApi, rcApi, FilesRequestError, type StorageInfo } from '@/lib/file
 import { authApi } from '@/lib/auth-api';
 import { downloadTextFile } from '@/lib/download';
 import { useI18n } from '@/i18n/I18nProvider';
-import { useProviderShareConfirmation } from './ProviderShareConfirmation';
+import { useProviderShareConfirmation, type KeepShares } from './ProviderShareConfirmation';
 
 // Edit dialog for an rclone provider (was disabled). Lightweight fields (name /
 // root / access) save via the provider API; auth import/export uses the
@@ -27,7 +27,7 @@ export function RcloneEditDialog({
 	onError: (message: string | null) => void;
 }) {
 	const { t } = useI18n();
-	const shareConfirmation = useProviderShareConfirmation();
+	const shareConfirmation = useProviderShareConfirmation(csrfToken);
 	const [name, setName] = useState(storage.name);
 	const [root, setRoot] = useState(storage.root ?? '');
 	const [readOnly, setReadOnly] = useState(storage.readOnly);
@@ -56,7 +56,7 @@ export function RcloneEditDialog({
 		}
 	};
 
-	const save = async (decision?: { shareDecision: 'keep' | 'revoke'; shareIds: string[] }) => {
+	const save = async (decision?: KeepShares) => {
 		onError(null);
 		setBusy(true);
 		try {
@@ -96,7 +96,7 @@ export function RcloneEditDialog({
 		}
 	};
 
-	const doImportConf = async (decision?: { shareDecision: 'keep' | 'revoke'; shareIds: string[] }) => {
+	const doImportConf = async (decision?: KeepShares) => {
 		setConfError(null);
 		setConfOk(null);
 		if (!confText.trim()) return;
@@ -108,6 +108,7 @@ export function RcloneEditDialog({
 				root: root.trim().replace(/^\/+/, '').replace(/\/+$/, ''),
 				readOnly,
 				storageId: storage.id,
+				...(revision !== undefined ? { expectedRevision: revision } : {}),
 				...decision,
 			});
 			setConfText('');
@@ -115,7 +116,7 @@ export function RcloneEditDialog({
 		} catch (e) {
 			if (shareConfirmation.handle(e, (choice) => void doImportConf(choice))) return;
 			if (e instanceof FilesRequestError && e.code === 'REAUTH_REQUIRED') {
-				setPendingReauth(() => doImportConf);
+				setPendingReauth(() => () => doImportConf(decision));
 				setConfError(`(${e.code})`);
 				return;
 			}

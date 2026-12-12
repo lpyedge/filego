@@ -159,7 +159,7 @@ export const rcApi = {
 			readOnly?: boolean;
 			storageId?: string;
 			expectedRevision?: number;
-			shareDecision?: 'keep' | 'revoke';
+			shareDecision?: 'keep';
 			shareIds?: string[];
 		},
 	): Promise<{ storageId?: string; storageIds?: string[]; remote?: string; backend?: string; root?: string }> =>

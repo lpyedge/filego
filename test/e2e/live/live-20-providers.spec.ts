@@ -101,7 +101,8 @@ test('leave one review provider with content for the owner', async ({ page, requ
 		page.getByRole('button', { name: 'Add', exact: true }).click(),
 	]);
 	if (response.status() === 409) {
-		await page.getByRole('button', { name: 'Revoke shares and change' }).click();
+		await page.getByRole('button', { name: 'Revoke shares', exact: true }).click();
+		await page.getByRole('button', { name: 'Apply provider change' }).click();
 	} else {
 		expect(response.status(), await response.text()).toBe(201);
 	}

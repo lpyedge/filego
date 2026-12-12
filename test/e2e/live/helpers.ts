@@ -1,6 +1,7 @@
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { readFileSync, existsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { summarizeRecord, type OperationRecord } from '../../../src/shared/transfer-engine';
 
 /** Test instance credentials are supplied by the isolated runner. */
 export function livePassword(): string {
@@ -19,6 +20,7 @@ export interface LiveHeaders {
 }
 
 const API_SESSION_FILE = path.join(process.env.FILEGO_LIVE_DIR ?? '.temp/live-unconfigured', 'api-session.json');
+export const REVIEW_ID = 'e2e-review';
 
 function baseOrigin(): string {
 	if (!process.env.LIVE_URL || !process.env.FILEGO_LIVE_DIR) throw new Error('Run live tests through the isolated Docker runner');
@@ -142,6 +144,42 @@ export async function expectNoActiveTransfer(request: APIRequestContext, headers
 		.toBe(false);
 }
 
+/** Reuse the review mount when present; filtered tests can also create it themselves. */
+export async function ensureReviewProvider(request: APIRequestContext, headers: Record<string, string>): Promise<void> {
+	const response = await request.get('/api/admin/storages', { headers });
+	expect(response.ok(), `list providers answered ${response.status()}`).toBe(true);
+	const { storages } = (await response.json()) as { storages: Array<{ id: string }> };
+	if (storages.some((storage) => storage.id === REVIEW_ID)) return;
+
+	const root = await firstServerRoot(request, headers);
+	const directory = await mkdirServerDir(request, headers, root, REVIEW_ID);
+	const created = await request.post('/api/admin/storages', {
+		headers,
+		data: { id: REVIEW_ID, name: REVIEW_ID, type: 'local', root: directory, readOnly: false },
+	});
+	expect(created.status(), `create ${REVIEW_ID} provider`).toBe(201);
+}
+
+export async function ensureDirectory(
+	request: APIRequestContext,
+	headers: Record<string, string>,
+	storageId: string,
+	path: string,
+): Promise<void> {
+	const response = await request.post('/api/admin/files/mkdir', { headers, data: { storageId, path } });
+	expect([200, 409], `mkdir ${storageId}:${path} answered ${response.status()}`).toContain(response.status());
+}
+
+export async function deleteFixture(
+	request: APIRequestContext,
+	headers: Record<string, string>,
+	storageId: string,
+	path: string,
+): Promise<void> {
+	const response = await request.post('/api/admin/files/delete', { headers, data: { storageId, path, recursive: true } });
+	expect([200, 404], `delete ${storageId}:${path} answered ${response.status()}`).toContain(response.status());
+}
+
 /** Uploads one small text file into a managed provider through the ordinary upload session. */
 export async function uploadText(
 	request: APIRequestContext,
@@ -152,17 +190,59 @@ export async function uploadText(
 	text: string,
 ): Promise<void> {
 	const started = await request.post('/api/upload-sessions', { headers, data: { target: { kind: 'files', storageId, directory } } });
+	const target = `${storageId}:${directory}/${name}`;
+	expect(started.ok(), `start upload of ${target} answered ${started.status()}`).toBe(true);
 	const { sessionId, uploadToken } = (await started.json()) as { sessionId: string; uploadToken: string };
 	const uploaded = await request.post(`/api/upload-sessions/${sessionId}/files`, {
 		headers: { Authorization: `Bearer ${uploadToken}` },
 		multipart: { files: { name, mimeType: 'text/plain', buffer: Buffer.from(text) } },
 	});
-	expect(uploaded.ok(), `upload of ${directory}/${name} answered ${uploaded.status()}`).toBe(true);
+	expect(uploaded.ok(), `upload of ${target} answered ${uploaded.status()}`).toBe(true);
 	const { uploadedFiles } = (await uploaded.json()) as { uploadedFiles: Array<{ fileId: string }> };
-	await request.post(`/api/upload-sessions/${sessionId}/complete`, {
+	const completed = await request.post(`/api/upload-sessions/${sessionId}/complete`, {
 		headers: { Authorization: `Bearer ${uploadToken}`, 'Content-Type': 'application/json' },
 		data: { fileIds: uploadedFiles.map((file) => file.fileId) },
 	});
+	expect(completed.ok(), `complete upload of ${target} answered ${completed.status()}`).toBe(true);
+}
+
+/** Seed a completed transfer using the live Docker instance's server runner. */
+export async function seedCopyHistory(request: APIRequestContext, headers: Record<string, string>, destDir: string): Promise<void> {
+	await ensureReviewProvider(request, headers);
+	await ensureDirectory(request, headers, REVIEW_ID, destDir);
+	const name = `${destDir}.txt`;
+	await deleteFixture(request, headers, REVIEW_ID, name);
+	await deleteFixture(request, headers, REVIEW_ID, `${destDir}/${name}`);
+	await uploadText(request, headers, REVIEW_ID, '', name, 'copy history fixture');
+
+	const created = await request.post('/api/admin/transfers', {
+		headers,
+		data: {
+			kind: 'copy',
+			sourceStorageId: REVIEW_ID,
+			destStorageId: REVIEW_ID,
+			destDir,
+			overwrite: false,
+			files: [{ sourceStorageId: REVIEW_ID, destStorageId: REVIEW_ID, sourcePath: name, destPath: `${destDir}/${name}`, name }],
+		},
+	});
+	expect(created.status(), `create copy to ${destDir}`).toBe(201);
+	const { record } = (await created.json()) as { record: OperationRecord };
+	const queued = await request.post(`/api/admin/transfers/${record.id}/run`, { headers, data: {} });
+	expect(queued.status(), `run copy to ${destDir}`).toBe(202);
+
+	await expect
+		.poll(
+			async () => {
+				const response = await request.get('/api/admin/transfers', { headers });
+				expect(response.ok(), `list transfers answered ${response.status()}`).toBe(true);
+				const { records } = (await response.json()) as { records: OperationRecord[] };
+				const copy = records.find(({ id }) => id === record.id);
+				return copy && summarizeRecord(copy).status;
+			},
+			{ timeout: 30_000 },
+		)
+		.toBe('done');
 }
 
 /**
@@ -182,8 +262,7 @@ export async function ensureLiveFixtures(request: APIRequestContext, headers: Re
 		entries?: Array<{ path: string }>;
 	};
 	const have = new Set((docs.entries ?? []).map((entry) => entry.path));
-	// An existing folder answers 409, which is fine
-	await request.post('/api/admin/files/mkdir', { headers, data: { storageId: 'r2', path: 'Docs' } });
+	await ensureDirectory(request, headers, 'r2', 'Docs');
 	if (!have.has('Docs/seed-a.txt')) await uploadText(request, headers, 'r2', 'Docs', 'seed-a.txt', 'hello myfiles\n');
 	if (!have.has('Docs/seed-b.txt')) await uploadText(request, headers, 'r2', 'Docs', 'seed-b.txt', 'second file\n');
 }

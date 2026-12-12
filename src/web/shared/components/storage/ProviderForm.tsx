@@ -4,7 +4,7 @@ import { HelpTip } from '@/components/HelpTip';
 import { Button, fieldInputClass, fieldLabelClass } from '@/components/ui';
 import { useI18n } from '@/i18n/I18nProvider';
 import { LocalDirBrowser, R2DirBrowser } from './DirBrowsers';
-import { useProviderShareConfirmation } from './ProviderShareConfirmation';
+import { useProviderShareConfirmation, type KeepShares } from './ProviderShareConfirmation';
 
 type AccessChoice = 'ro' | 'rw';
 type PathStyle = 'auto' | 'path' | 'virtual';
@@ -60,7 +60,7 @@ export function ProviderForm({
 	onError: (message: string | null) => void;
 }) {
 	const { t } = useI18n();
-	const shareConfirmation = useProviderShareConfirmation();
+	const shareConfirmation = useProviderShareConfirmation(csrfToken);
 	const [type, setType] = useState(runtime === 'node' ? 'local' : 'r2');
 	const [revision, setRevision] = useState<number | undefined>();
 	const [fields, setFields] = useState<Record<string, string>>({});
@@ -167,7 +167,7 @@ export function ProviderForm({
 		return body;
 	};
 
-	const submit = async (decision?: { shareDecision: 'keep' | 'revoke'; shareIds: string[] }) => {
+	const submit = async (decision?: KeepShares) => {
 		onError(null);
 		setBusy(true);
 		try {

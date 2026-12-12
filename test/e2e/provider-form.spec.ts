@@ -43,17 +43,35 @@ for (const decision of ['keep', 'revoke'] as const) {
 		const provider = await request.get(`/api/admin/storages/${id}`, { headers });
 		const { storage } = (await provider.json()) as { storage: { name: string } };
 		const shareId = '00000000-0000-4000-8000-000000000001';
+		const secondId = '00000000-0000-4000-8000-000000000002';
+		const affected = [
+			{ sessionId: shareId, title: 'Shared report' },
+			{ sessionId: secondId, title: 'Second report' },
+		];
 		const writes: Record<string, unknown>[] = [];
+		const revoked = new Set<string>();
+		const revokeAttempts: string[] = [];
+		await page.route(/\/api\/admin\/shares\/[a-f0-9-]+$/, async (route) => {
+			expect(route.request().method()).toBe('DELETE');
+			const id = route.request().url().split('/').at(-1) ?? '';
+			revokeAttempts.push(id);
+			if (id === secondId && revokeAttempts.length === 2) {
+				return route.fulfill({ status: 503, json: { error: 'Unavailable' } });
+			}
+			revoked.add(id);
+			return route.fulfill({ json: { revoked: true, contentRemoved: true } });
+		});
 		await page.route(`**/api/admin/storages/${id}`, async (route) => {
 			if (route.request().method() !== 'PATCH') return route.continue();
 			const body = route.request().postDataJSON() as Record<string, unknown>;
 			writes.push(body);
-			if (!body.shareDecision) {
+			if (!body.shareDecision && revoked.size < affected.length) {
 				return route.fulfill({
 					status: 409,
-					json: { code: 'SHARES_CONFIRMATION_REQUIRED', error: JSON.stringify([{ sessionId: shareId, title: 'Shared report' }]) },
+					json: { code: 'SHARES_CONFIRMATION_REQUIRED', error: JSON.stringify(affected) },
 				});
 			}
+			if (revoked.size) return route.fulfill({ status: 409, json: { code: 'CONFLICT', error: 'Provider list changed' } });
 			return route.fulfill({ status: 200, json: { storage } });
 		});
 		await signIn(page, request, clientIp);
@@ -73,8 +91,27 @@ for (const decision of ['keep', 'revoke'] as const) {
 		expect(writes).toHaveLength(1);
 		await edit.getByRole('button', { name: 'Save', exact: true }).click();
 		await expect(confirm).toBeVisible();
-		await confirm.getByRole('button', { name: decision === 'keep' ? 'Keep shares and change' : 'Revoke shares and change' }).click();
+		if (decision === 'keep') {
+			await confirm.getByRole('button', { name: 'Keep shares and change' }).click();
+		} else {
+			const revoke = confirm.getByRole('button', { name: 'Revoke shares', exact: true });
+			await revoke.click();
+			await expect(confirm.getByRole('alert')).toContainText('The provider was not changed.');
+			await expect(confirm.getByText('Shared report — Revoked')).toBeVisible();
+			expect(writes).toHaveLength(2);
+			await revoke.click();
+			await expect(confirm.getByRole('status')).toContainText('The provider has not changed yet.');
+			expect(writes).toHaveLength(2);
+			await confirm.getByRole('button', { name: 'Apply provider change' }).click();
+		}
 		await expect.poll(() => writes.length).toBe(3);
-		expect(writes[2]).toMatchObject({ shareDecision: decision, shareIds: [shareId] });
+		if (decision === 'keep') {
+			expect(writes[2]).toMatchObject({ shareDecision: 'keep', shareIds: [shareId, secondId] });
+			expect(revokeAttempts).toEqual([]);
+		} else {
+			expect(writes[2].shareDecision).toBeUndefined();
+			expect(revokeAttempts).toEqual([shareId, secondId, secondId]);
+			await expect(page.getByText(/Provider list changed/)).toBeVisible();
+		}
 	});
 }

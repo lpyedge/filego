@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { apiHeaders, seedCopyHistory } from './helpers';
 
 test.use({ locale: 'en-US' });
 
@@ -15,10 +16,11 @@ test('security page renders methods without changing anything', async ({ page })
 	await expect(page.getByText(/Authenticator|Passkey/i).first()).toBeVisible();
 });
 
-test('copy/move history records the earlier file operations', async ({ page }) => {
+test('copy/move history records a completed file operation', async ({ page, request }) => {
+	await seedCopyHistory(request, await apiHeaders(request), 'history-listed');
 	await page.goto('/portal/?lang=en');
 	await page.getByRole('button', { name: 'Copy / move history', exact: true }).click();
 	await expect(page.getByRole('heading', { name: 'Copy / move history', level: 1 })).toBeVisible();
-	// The files spec ran copy+move batches on this instance: at least one record exists.
-	await expect(page.getByText(/copy|move/i).first()).toBeVisible();
+	const record = page.getByRole('listitem').filter({ hasText: 'Copy · e2e-review → e2e-review/history-listed' }).first();
+	await expect(record.getByText('Done', { exact: true })).toBeVisible();
 });
