@@ -8,9 +8,9 @@
 
  [![Deploy with TapDeploy](https://raw.githubusercontent.com/lpyedge/TapDeploy/master/src/web/public/button.svg)](https://tapdeploy.27070.com/?config=https%3A%2F%2Fraw.githubusercontent.com%2Flpyedge%2FFileGo%2Fmain%2Fscripts%2Ftapdeploy.config.json) [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/lpyedge/FileGo)
 
-TapDeploy 於瀏覽器內安裝最新預建版本（一個 Worker 加一個私有 R2 儲存桶 `filego`）。在「附加資源（可選）」中，還可勾選帳號內任意數量既有的 R2 儲存桶（你自己的或其他服務的）：它們只會綁定到 FileGo，不會被建立或更動，並出現在「提供者」中作為檔案管理對象。可自行輸入擁有者密碼（至少 8 個字元，含字母與數字），或留空，再從儲存桶讀取自動產生的密碼。升級：再次按下按鈕並選擇**升級現有安裝**。
+TapDeploy 於瀏覽器內安裝最新預建版本（一個 Worker 加一個私有 R2 儲存桶 `filego`）。在「附加資源（可選）」中，還可勾選帳號內任意數量既有的 R2 儲存桶（你自己的或其他服務的）：它們只會綁定到 FileGo，不會被建立或更動，並出現在「提供者」中作為檔案管理對象。可自行輸入擁有者密碼（至少 8 個字元，含字母與數字），或留空，再從儲存桶讀取自動產生的密碼。
 
-**Cloudflare 自有程式碼副本（Deploy to Cloudflare）。** 按鈕會將本儲存庫複製到你的 GitHub 並設定 Workers Builds。請確認 **Build** 為 `npm run build`、**Deploy** 為 `npm run deploy:installer`（不可只用 `wrangler deploy`，否則網站回應 `SERVER_MISCONFIGURED`）。安裝器會在需要時建立儲存桶、確認其為私有、產生 `JWT_SECRET`、啟用首次設定並顯示後續步驟。升級只需推送程式碼：同一建置會部署，不動任何密鑰、擁有者或資料。
+**Cloudflare 自有程式碼副本（Deploy to Cloudflare）。** 按鈕會將本儲存庫複製到你的 GitHub 並設定 Workers Builds。請確認 **Build** 為 `npm run build`、**Deploy** 為 `npm run deploy:installer`（不可只用 `wrangler deploy`，否則網站回應 `SERVER_MISCONFIGURED`）。安裝器會在需要時建立儲存桶、確認其為私有、產生 `JWT_SECRET`、啟用首次設定並顯示後續步驟。
 
 **Docker（任何伺服器）。**
 
@@ -25,7 +25,7 @@ docker exec filego cat /data/filego/state/auth/initial-owner-password.txt
 
 ## 2. 手動部署
 
-建議 Node.js 24。依序執行 `npm ci`、`npx wrangler login`、`npm run deploy`。安裝器建置、建立缺少的儲存桶、確認私有存取、生成 `JWT_SECRET` 並設定 `SETUP_ARMED`，最後顯示 URL。首次 `/api/auth/methods` 建立擁有者。從私有控制儲存桶下載 `auth/initial-owner-password.txt`，登入 `/portal/` 後變更密碼並設定備用登入方式。TOTP **不是**密碼之外的第二因素。不可公開 R2 的 r2.dev 或儲存桶自訂網域。初始設定中斷時依[復原](docs/RECOVERY.zh-Hant.md)使用 `node scripts/recover-bootstrap.mjs --bucket filego`。
+建議 Node.js 24。依序執行 `npm ci`、`npx wrangler login`、`npm run deploy`。安裝器建置、建立缺少的儲存桶、確認私有存取、生成 `JWT_SECRET` 並設定 `SETUP_ARMED`，最後顯示 URL。首次 `/api/auth/methods` 建立擁有者。從私有控制儲存桶下載 `auth/initial-owner-password.txt`，登入 `/portal/` 後變更密碼並設定備用登入方式。TOTP **不是**密碼之外的第二因素。不可公開 R2 的 r2.dev 或儲存桶自訂網域。初始設定中斷時請參閱下方復原說明。
 
 
 ## 3. 設定
@@ -34,7 +34,7 @@ docker exec filego cat /data/filego/state/auth/initial-owner-password.txt
 
 ## 4. 首次使用與驗證
 
-驗證使用的登入方式、各實際 Provider 上傳 21 MiB、101 MiB、1 GiB 並比對 SHA-256、取消、名稱衝突、即時分享及清理。參閱[運維](docs/OPERATIONS.md)與[驗收](docs/REMOTE_ACCEPTANCE.zh-Hant.md)。
+驗證使用的登入方式、各實際 Provider 上傳 21 MiB、101 MiB、1 GiB 並比對 SHA-256、取消、名稱衝突、即時分享及清理。請使用隔離的測試資源，並參閱下方運維與復原說明。
 
 ## 5. Docker 與 Compose
 
@@ -65,3 +65,14 @@ docker compose -f docker-compose.example.yml up -d --build    # 從本原始碼�
 **Local Provider 與系統目錄。** 要管理主機檔案，請將目錄掛載或映射到 `/mnt` 之下（Docker 使用 `-v /srv/photos:/mnt/photos`），再於「提供者」新增。系統目錄及其所有子目錄，以及包含它的上層目錄，都不能作為 Local Provider：提供者會拒絕並說明原因。所有 Node/Docker 安裝皆適用。
 
 請備份整個系統目錄（`secrets/` 與 `state/` 必須一起），以及已設定的遠端資料。
+
+## 6. 運維與復原
+
+- 一併備份控制狀態、使用者檔案、分享資料與簽章密鑰。不要刪除或修改 `auth/keyring.json`；遺失對應密鑰可能使憑證無法使用。
+- 設定獨立的備援登入方式；Passkey 綁定主機名稱，註冊前設定 `PASSKEY_RP_ID` 或 `passkeyRpId`。
+- Workers 僅憑 R2 存取權不能離線重設密碼。若首次設定中斷，暫停公開登入，使用有權限的 Cloudflare 帳號執行 `node scripts/recover-bootstrap.mjs --bucket filego`。工具只在沒有 Owner 時清除中斷的設定標記；`wrangler r2 object delete` 不是條件刪除。
+- 所有登入方式均不可用時，先檢查 Passkey 網域、驗證器時間及鎖定狀態。清除 Owner 與設定標記是破壞性操作：先備份 `auth/owner.json`、安排維護窗口並確認 `SETUP_ARMED=yes`。這會使工作階段及已註冊的登入方式失效，也無法恢復鎖定的 keyring。
+- Node/Docker 可依上方 `--password` 重設，完成後移除啟動密碼。Owner 密碼紀錄使用 `HMAC-SHA256-KEYED-V1`。
+- 輪替 Workers 簽章密鑰前，停止寫入並備份狀態及密鑰；將 `JWT_SECRET_PREVIOUS` 設為目前密鑰，再設定新的 `JWT_SECRET`。確認登入和 Provider 存取正常後移除 `JWT_SECRET_PREVIOUS`。keyring 鎖定時恢復正確密鑰，勿替換資料密鑰。
+- Workers 每小時清理、Node 定期清理過期或放棄的分享專用資料，不刪除引用檔案。未完成的 Multipart 由 Provider 生命週期規則處理。
+- 僅在隔離帳號與資料上測試部署及復原；驗證登入、Provider 權限、上傳、雜湊、分享、撤銷及備份復原，勿記錄憑證。

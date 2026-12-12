@@ -7,11 +7,11 @@
 
 ## Product
 
-FileGo is a lightweight, self-hosted file manager and code-based sharing tool for one owner. My Files keeps permanent files; New share sends uploaded files, text notes, or live references. Recipients enter an eight-character code or open a retrieval link without an account. Share expiry options are 1, 3, 7, 14, 30, 90 days or permanent. The owner can extend and revoke access. There is no multi-user collaboration, synchronization daemon or public upload service.
+FileGo is a lightweight, self-hosted file manager and code-based sharing tool for one owner. My Files keeps permanent files; New share combines text notes with live references to My Files. Recipients enter an eight-character code or open a retrieval link without an account. Share expiry options are 1, 3, 7, 14, 30, 90 days or permanent. The owner can extend and revoke access. There is no multi-user collaboration, synchronization daemon or public upload service.
 
 ## Screenshots
 
-<p><img src="docs/screenshots/portal-en.png" alt="My Files and the New share window" width="49%"> <img src="docs/screenshots/share-records-en.png" alt="Share records" width="49%"></p>
+<p><img src="docs/screenshots/portal-en.png" alt="My Files and the New share window" width="49%"></p>
 <p><img src="docs/screenshots/security-settings-en.png" alt="Security settings" width="49%"> <img src="docs/screenshots/retrieve-en.png" alt="Retrieval page" width="49%"></p>
 <p><img src="docs/screenshots/portal-en-mobile.png" alt="My Files on a phone" width="220"> <img src="docs/screenshots/retrieve-en-mobile.png" alt="Retrieval page on a phone" width="220"></p>
 
@@ -45,18 +45,20 @@ The destination picker can load additional folders at the root and within expand
 
 | Mode | Behavior | Expire/revoke |
 | --- | --- | --- |
-| Uploaded | Independent bytes and text notes | Clean share-owned bytes |
+| Text | Share-owned text notes | Remove the shared text |
 | Live file/folder reference | Current content at the selected path | Remove access only |
 
-Edits and same-path replacement remain visible. A moved or deleted path is unavailable; recreating it with the same kind restores the reference while valid. Folder references save the root only: current children, additions, modifications, deletions and nested directories appear on browsing/refresh. Directory ZIP enumerates current entries; no background synchronization. Empty folders are browsable. A share can contain references from multiple providers mixed with uploaded items. **Share folders only if their future contents may also be shared.** Access is scoped to the shared root. References resolve the current provider by ID, so changing its binding may expose content at the same path in the new location. Revoking a reference never deletes source data.
+Edits and same-path replacement remain visible. A moved or deleted path is unavailable; recreating it with the same kind restores the reference while valid. Folder references save the root only: current children, additions, modifications, deletions and nested directories appear on browsing/refresh. Directory ZIP enumerates current entries; no background synchronization. Empty folders are browsable. A share can contain references from multiple providers mixed with text notes. **Share folders only if their future contents may also be shared.** Access is scoped to the shared root. References resolve the current provider by ID, so changing its binding may expose content at the same path in the new location. Revoking a reference never deletes source data.
 
 ## Security and operation
 
-HTTPS, Owner-only write APIs, CSRF/origin checks, recent reauthentication for sensitive configuration, path isolation, three rate limiters (login, per-client and global retrieval). Signing-secret rotation rewraps an independent data key; old sessions expire, password/TOTP/provider credentials remain usable. Back up the private state, user files and secret together. No offline password reset. See [operations](docs/OPERATIONS.md) and [recovery](docs/RECOVERY.md).
+HTTPS, Owner-only write APIs, CSRF/origin checks, recent reauthentication for sensitive configuration, path isolation, three rate limiters (login, per-client and global retrieval). Signing-secret rotation rewraps an independent data key; old sessions expire, password/TOTP/provider credentials remain usable. Back up the private state, user files and secret together. No offline password reset. See [deployment and recovery](DEPLOYMENT.md).
 
-Sessions last 24 hours; share ZIP is limited to 1 GiB and directory traversal to 1,000 entries. Uploaded share files and file references support HEAD and single-range downloads, subject to provider capability; Rclone forwards Range and accepts only a verified partial response. Batch scanning is capped at 10,000 steps per selected root; history is kept on the server. Single-stream copies cannot report continuous byte progress; progress advances at response/part boundaries. A plain WebDAV server must accept the full outbound PUT. Very large files are not guaranteed on Workers Free. Use history to retry failed/skipped steps. If a request outcome is unknown and the destination exists without a valid deletion continuation, inspect both paths before resolving the conflict; the retry does not overwrite or delete it. Expired continuation tokens require manual reconciliation. Use bucket lifecycle rules for abandoned multipart uploads. See [remote acceptance](docs/REMOTE_ACCEPTANCE.md) before production.
+Sessions last 24 hours; share ZIP is limited to 1 GiB and directory traversal to 1,000 entries. Uploaded share files and file references support HEAD and single-range downloads, subject to provider capability; Rclone forwards Range and accepts only a verified partial response. Batch scanning is capped at 10,000 steps per selected root; history is kept on the server. Single-stream copies cannot report continuous byte progress; progress advances at response/part boundaries. A plain WebDAV server must accept the full outbound PUT. Very large files are not guaranteed on Workers Free. Use history to retry failed/skipped steps. If a request outcome is unknown and the destination exists without a valid deletion continuation, inspect both paths before resolving the conflict; the retry does not overwrite or delete it. Expired continuation tokens require manual reconciliation. Use bucket lifecycle rules for abandoned multipart uploads. Verify the deployment with isolated data before production.
 
 ## Development
+
+The same-origin HTTP API lives under `/api/`. Owner operations use the owner cookie; mutations also require the matching `Origin` and `X-FileGo-CSRF` from `/api/auth/session`. Retrieval uses `POST /api/retrieve`, followed by `/api/download/authorize` and a scoped download cookie. Sensitive responses are `no-store`; errors return `{error, code}`. Current routes and authorization checks are covered by `test/contracts/routes.ts` and the contract tests.
 
 ```bash
 npm ci
@@ -68,4 +70,4 @@ npm run build
 npm run build:server
 ```
 
-[Architecture](docs/ARCHITECTURE.md) · [API](docs/API.md) · [Operations](docs/OPERATIONS.md) · [Development](docs/DEVELOPMENT.md) · [License](LICENSE)
+[Deployment](DEPLOYMENT.md) · [License](LICENSE)

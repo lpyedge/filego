@@ -8,9 +8,9 @@
 
  [![Deploy with TapDeploy](https://raw.githubusercontent.com/lpyedge/TapDeploy/master/src/web/public/button.svg)](https://tapdeploy.27070.com/?config=https%3A%2F%2Fraw.githubusercontent.com%2Flpyedge%2FFileGo%2Fmain%2Fscripts%2Ftapdeploy.config.json) [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/lpyedge/FileGo)
 
-TapDeploy はブラウザから最新のビルド済みリリース（Worker 1 つと非公開 R2 バケット `filego`）をインストールします。「追加リソース（任意）」では、アカウント内の既存の R2 バケット（自分のもの、または他サービスのもの）を任意の数だけ選べます。FileGo にバインドされるだけで作成も変更もされず、Providers でファイル管理の対象として現れます。オーナーパスワード（8 文字以上、英字と数字を含む）を入力するか、空欄にして生成されたものをバケットから読み取ります。アップグレードは、もう一度ボタンを押して**既存をアップグレード**を選びます。
+TapDeploy はブラウザから最新のビルド済みリリース（Worker 1 つと非公開 R2 バケット `filego`）をインストールします。「追加リソース（任意）」では、アカウント内の既存の R2 バケット（自分のもの、または他サービスのもの）を任意の数だけ選べます。FileGo にバインドされるだけで作成も変更もされず、Providers でファイル管理の対象として現れます。オーナーパスワード（8 文字以上、英字と数字を含む）を入力するか、空欄にして生成されたものをバケットから読み取ります。
 
-**Cloudflare・自分のコードコピー（Deploy to Cloudflare）。** ボタンはこのリポジトリを GitHub にコピーし、Workers Builds を設定します。**Build** が `npm run build`、**Deploy** が `npm run deploy:installer` であることを確認してください（`wrangler deploy` だけでは、サイトが `SERVER_MISCONFIGURED` を返します）。インストーラーは必要ならバケットを作成し、非公開を確認し、`JWT_SECRET` を生成して初回セットアップを有効にし、手順を表示します。アップグレードはコードを push するだけで、同じビルドがデプロイし、シークレット、オーナー、データには触れません。
+**Cloudflare・自分のコードコピー（Deploy to Cloudflare）。** ボタンはこのリポジトリを GitHub にコピーし、Workers Builds を設定します。**Build** が `npm run build`、**Deploy** が `npm run deploy:installer` であることを確認してください（`wrangler deploy` だけでは、サイトが `SERVER_MISCONFIGURED` を返します）。インストーラーは必要ならバケットを作成し、非公開を確認し、`JWT_SECRET` を生成して初回セットアップを有効にし、手順を表示します。
 
 **Docker（任意のサーバー）。**
 
@@ -25,7 +25,7 @@ Cloudflare の 1 つの環境には、TapDeploy、Workers Builds、自分での 
 
 ## 2. 手動デプロイ
 
-Node.js 24 推奨。`npm ci`、`npx wrangler login`、`npm run deploy` の順に実行します。インストーラーはビルド、バケット作成、非公開確認、`JWT_SECRET` 生成、`SETUP_ARMED` 設定を行い URL を表示します。最初の `/api/auth/methods` でオーナーを作成します。非公開制御バケットの `auth/initial-owner-password.txt` を取得し、`/portal/` でサインイン、パスワード変更と予備認証登録を行ってください。TOTP はパスワードの第二要素では**ありません**。R2 の r2.dev やバケットのカスタムドメインを公開しないでください。初期設定中断時は[復旧](docs/RECOVERY.ja.md)に従い `node scripts/recover-bootstrap.mjs --bucket filego` を使用します。
+Node.js 24 推奨。`npm ci`、`npx wrangler login`、`npm run deploy` の順に実行します。インストーラーはビルド、バケット作成、非公開確認、`JWT_SECRET` 生成、`SETUP_ARMED` 設定を行い URL を表示します。最初の `/api/auth/methods` でオーナーを作成します。非公開制御バケットの `auth/initial-owner-password.txt` を取得し、`/portal/` でサインイン、パスワード変更と予備認証登録を行ってください。TOTP はパスワードの第二要素では**ありません**。R2 の r2.dev やバケットのカスタムドメインを公開しないでください。初期設定中断時は以下の復旧手順を参照してください。
 
 
 ## 3. 設定
@@ -34,7 +34,7 @@ Node.js 24 推奨。`npm ci`、`npx wrangler login`、`npm run deploy` の順に
 
 ## 4. 初期利用と検証
 
-利用する認証方式、各実 Provider の 21 MiB、101 MiB、1 GiB のアップロードと SHA-256、転送取消、名前衝突、リアルタイム参照、クリーンアップを検証してください。[運用](docs/OPERATIONS.md)と[検証](docs/REMOTE_ACCEPTANCE.ja.md)を参照してください。
+利用する認証方式、各実 Provider の 21 MiB、101 MiB、1 GiB のアップロードと SHA-256、転送取消、名前衝突、リアルタイム参照、クリーンアップを検証してください。隔離したテスト資源を使い、以下の運用と復旧も参照してください。
 
 ## 5. Docker と Compose
 
@@ -65,3 +65,14 @@ docker compose -f docker-compose.example.yml up -d --build    # このソース�
 **Local Provider とシステムディレクトリ。** ホストのファイルを管理するには、ディレクトリを `/mnt` の下にマウントまたはマップし（Docker は `-v /srv/photos:/mnt/photos`）、Providers で追加します。システムディレクトリとその配下のすべて、およびそれを含む上位ディレクトリは Local Provider にできません。Providers が理由を示して拒否します。すべての Node/Docker 導入に適用されます。
 
 システムディレクトリ全体（`secrets/` と `state/` は一組）と、設定済みのリモートデータをバックアップしてください。
+
+## 6. 運用と復旧
+
+- 制御状態、ユーザーファイル、共有データと署名シークレットをまとめてバックアップしてください。`auth/keyring.json` を削除・編集しないでください。対応するシークレットを失うと認証情報を使えなくなる場合があります。
+- 独立した予備のサインイン方法を登録してください。パスキーはホスト名に紐付くため、登録前に `PASSKEY_RP_ID` または `passkeyRpId` を設定します。
+- Workers では R2 へのアクセスだけでパスワードをオフラインでリセットできません。初期設定が中断した場合は公開サインインを停止し、権限のある Cloudflare アカウントで `node scripts/recover-bootstrap.mjs --bucket filego` を実行します。Owner が存在しない場合に限り中断マーカーを除去します。`wrangler r2 object delete` は条件付き削除ではありません。
+- すべてのサインイン方法が使えない場合、まずパスキーのホスト名、認証アプリの時刻、ロックアウトを確認してください。Owner と設定マーカーの削除は破壊的操作です。`auth/owner.json` をバックアップし、メンテナンス時間を設け、`SETUP_ARMED=yes` を確認します。既存セッションと登録済み認証方法は無効になり、ロックされた keyring は復旧しません。
+- Node/Docker では上記の `--password` でリセットし、終了後に起動時パスワードを削除します。Owner のパスワード記録は `HMAC-SHA256-KEYED-V1` を使用します。
+- Workers の署名シークレットを更新する前に書き込みを停止し、状態とシークレットをバックアップします。現在の値を `JWT_SECRET_PREVIOUS` に設定してから新しい `JWT_SECRET` を設定し、サインインと Provider へのアクセスを確認後に `JWT_SECRET_PREVIOUS` を削除します。keyring がロックされた場合は正しいシークレットを復元し、データキーを置き換えないでください。
+- Workers は毎時、Node は定期的に期限切れ・放棄された共有専用データを削除します。参照元ファイルは削除しません。未完了の Multipart は Provider のライフサイクルルールを使用します。
+- デプロイと復旧の検証には隔離されたアカウントとデータを使用し、サインイン、Provider 権限、アップロード、ハッシュ、共有、取消、バックアップ復元を確認してください。認証情報をログに残さないでください。

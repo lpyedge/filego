@@ -4,7 +4,7 @@
 
 Runs on pushes to `main`, `dev` and `claude/**`, pull requests to `main`/`dev`, and manual dispatch. Token permissions are read-only; no secrets are required.
 
-The `check` job runs the gate listed in the [development guide](../docs/DEVELOPMENT.md#ci), in that order: install, typecheck, lint, format check, legacy check, the five test suites, the Node build, the Worker build, a `wrangler deploy --dry-run`, and the test-report upload from `.temp/test-results/`.
+The `check` job runs the gate listed in the project development commands in [README](../README.md#development), in that order: install, typecheck, lint, format check, legacy check, the five test suites, the Node build, the Worker build, a `wrangler deploy --dry-run`, and the test-report upload from `.temp/test-results/`.
 
 The `security` job runs `npm run audit:high` (high/critical advisories fail), an informational full audit, and dependency review on pull requests. Tests use the `JWT_SECRET` defined in `vitest.config.mts`; the dry run never contacts Cloudflare.
 

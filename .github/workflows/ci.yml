@@ -54,7 +54,7 @@ jobs:
       - name: Worker tests (Workers runtime)
         run: npm run test:worker
 
-      - name: Route contract tests (docs/API.md)
+      - name: Route contract tests
         run: npm run test:contracts
 
       - name: Script and Local integration tests

@@ -7,11 +7,11 @@
 
 ## 產品介紹
 
-FileGo 是面向個人單一擁有者的輕量自架檔案管理及取件碼分享工具。我的檔案 管理永久檔案，新增分享 分享上傳檔案、文字或即時引用。取件者無需帳號，使用 8 字元取件碼或連結即可。有效期限為 1、3、7、14、30、90 天或永久，擁有者可延長或撤銷。不提供多人協作、背景同步服務或公開上傳服務。
+FileGo 是面向個人單一擁有者的輕量自架檔案管理及取件碼分享工具。我的檔案 管理永久檔案，新增分享 結合文字與我的檔案即時引用。取件者無需帳號，使用 8 字元取件碼或連結即可。有效期限為 1、3、7、14、30、90 天或永久，擁有者可延長或撤銷。不提供多人協作、背景同步服務或公開上傳服務。
 
 ## 畫面截圖
 
-<p><img src="docs/screenshots/portal-zh-Hant.png" alt="我的檔案與新增分享視窗" width="49%"> <img src="docs/screenshots/share-records-zh-Hant.png" alt="分享記錄" width="49%"></p>
+<p><img src="docs/screenshots/portal-zh-Hant.png" alt="我的檔案與新增分享視窗" width="49%"></p>
 <p><img src="docs/screenshots/security-settings-zh-Hant.png" alt="安全設定" width="49%"> <img src="docs/screenshots/retrieve-zh-Hant.png" alt="取件頁" width="49%"></p>
 <p><img src="docs/screenshots/portal-zh-Hant-mobile.png" alt="手機上的我的檔案" width="220"> <img src="docs/screenshots/retrieve-zh-Hant-mobile.png" alt="手機上的取件頁" width="220"></p>
 
@@ -45,18 +45,20 @@ Workers 預設使用一個私有 R2 儲存桶，我的檔案 位於 `files/`，�
 
 | 方式 | 行為 | 到期／撤銷 |
 | --- | --- | --- |
-| 上傳 | 獨立檔案與文字 | 清除分享專用資料 |
+| 文字 | 分享專用文字 | 清除分享文字 |
 | 即時檔案／目錄引用 | 選取路徑目前的內容 | 僅移除存取 |
 
-修改或同路徑取代均會反映。移動或刪除的路徑不可用；有效期限內以相同類型重建即可恢復引用。目錄只保存根路徑，瀏覽及重新整理時取得新增、修改、刪除、巢狀子目錄等最新內容。ZIP 列舉當前內容，無需背景同步。空目錄亦可瀏覽。單一分享可包含多個 Provider 的引用，並可混合上傳項目。**僅分享未來新增檔案也可公開的目錄。** 存取限制於分享根路徑內。引用依 ID 解析目前的 Provider；變更綁定可能暴露新位置中相同路徑的內容。撤銷引用不會刪除原始資料。
+修改或同路徑取代均會反映。移動或刪除的路徑不可用；有效期限內以相同類型重建即可恢復引用。目錄只保存根路徑，瀏覽及重新整理時取得新增、修改、刪除、巢狀子目錄等最新內容。ZIP 列舉當前內容，無需背景同步。空目錄亦可瀏覽。單一分享可包含多個 Provider 的引用，並可混合文字。**僅分享未來新增檔案也可公開的目錄。** 存取限制於分享根路徑內。引用依 ID 解析目前的 Provider；變更綁定可能暴露新位置中相同路徑的內容。撤銷引用不會刪除原始資料。
 
 ## 安全與運維
 
-HTTPS、擁有者限定寫入、CSRF／Origin 檢查、敏感設定重新驗證、路徑隔離，以及登入、單一用戶端與全域取件三種限流。簽章密鑰可重新包裝獨立資料密鑰，舊工作階段失效，密碼／TOTP／Provider 憑證維持可用。請一併備份私有狀態、使用者檔案和密鑰。不提供離線重設密碼。參閱[運維](docs/OPERATIONS.md)及[復原](docs/RECOVERY.zh-Hant.md)。
+HTTPS、擁有者限定寫入、CSRF／Origin 檢查、敏感設定重新驗證、路徑隔離，以及登入、單一用戶端與全域取件三種限流。簽章密鑰可重新包裝獨立資料密鑰，舊工作階段失效，密碼／TOTP／Provider 憑證維持可用。請一併備份私有狀態、使用者檔案和密鑰。不提供離線重設密碼。參閱[部署與復原](DEPLOYMENT.zh-Hant.md)。
 
-上傳工作階段 24 小時；分享 ZIP 最大 1 GiB，目錄遍歷最多 1,000 項。上傳分享檔案及引用檔案支援 HEAD 與單一 Range 下載，依 Provider 能力提供；Rclone 轉送 Range 並驗證部分回應。每個選取根目錄的批次掃描上限為 10,000 步驟，歷程保存在伺服器端。單次串流無法提供持續位元組進度，依請求／分片完成更新。一般 WebDAV 需接受整檔 outbound PUT。Workers Free 超大檔案不保證成功。從歷程重試失敗或未處理項目。若結果不明、目的地已存在且無有效的刪除游標，請檢查兩端並手動解決衝突；重試不會自動覆寫或刪除既有檔案。游標過期須手動核對。使用儲存桶生命週期規則清理未完成 Multipart。正式使用前請做[實際環境驗收](docs/REMOTE_ACCEPTANCE.zh-Hant.md)。
+上傳工作階段 24 小時；分享 ZIP 最大 1 GiB，目錄遍歷最多 1,000 項。上傳分享檔案及引用檔案支援 HEAD 與單一 Range 下載，依 Provider 能力提供；Rclone 轉送 Range 並驗證部分回應。每個選取根目錄的批次掃描上限為 10,000 步驟，歷程保存在伺服器端。單次串流無法提供持續位元組進度，依請求／分片完成更新。一般 WebDAV 需接受整檔 outbound PUT。Workers Free 超大檔案不保證成功。從歷程重試失敗或未處理項目。若結果不明、目的地已存在且無有效的刪除游標，請檢查兩端並手動解決衝突；重試不會自動覆寫或刪除既有檔案。游標過期須手動核對。使用儲存桶生命週期規則清理未完成 Multipart。正式使用前請以隔離資料驗證部署。
 
 ## 開發
+
+同源 HTTP API 位於 `/api/`。擁有者操作使用 Owner Cookie；寫入另需符合的 `Origin` 和 `/api/auth/session` 提供的 `X-FileGo-CSRF`。取件使用 `POST /api/retrieve`，接著透過 `/api/download/authorize` 取得限域下載 Cookie。敏感回應採 `no-store`，錯誤格式為 `{error, code}`。目前路由與授權檢查由 `test/contracts/routes.ts` 及契約測試涵蓋。
 
 ```bash
 npm ci
@@ -68,4 +70,4 @@ npm run build
 npm run build:server
 ```
 
-[架構](docs/ARCHITECTURE.md) · [API](docs/API.zh-Hant.md) · [運維](docs/OPERATIONS.md) · [開發](docs/DEVELOPMENT.md) · [授權](LICENSE)
+[部署](DEPLOYMENT.zh-Hant.md) · [授權](LICENSE)
