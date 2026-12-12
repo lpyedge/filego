@@ -345,6 +345,18 @@ export function MoveCopyDialog({
 				) : (
 					<ul aria-label={t('myfiles.destinationFolder')} className="divide-y divide-gray-100">
 						{renderTree('', 0)}
+						{cursors[''] && (
+							<li className="px-2 py-2">
+								<button
+									type="button"
+									onClick={() => void loadMore('')}
+									disabled={!!pending['']}
+									className="text-xs text-blue-700 hover:underline disabled:text-gray-400"
+								>
+									{t('myfiles.loadMore')}
+								</button>
+							</li>
+						)}
 					</ul>
 				)
 			}
@@ -410,7 +422,9 @@ export function MoveCopyDialog({
 			confirmLabel={t(isMove ? 'myfiles.move' : 'myfiles.copy')}
 			confirmDisabled={destStorageId === null || (single ? name.trim() === '' : false)}
 			busy={busy}
-			onConfirm={() => destStorageId !== null && onSubmit({ destStorageId, destDir: dest, name: single ? name.trim() : null, overwrite, move: isMove })}
+			onConfirm={() =>
+				destStorageId !== null && onSubmit({ destStorageId, destDir: dest, name: single ? name.trim() : null, overwrite, move: isMove })
+			}
 		/>
 	);
 }

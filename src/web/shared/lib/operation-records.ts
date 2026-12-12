@@ -24,6 +24,7 @@ export type {
  * engine and writes the record back after every change, under a short lease so two tabs never drive one record.
  */
 let records: OperationRecord[] = [];
+let recordsStatus: 'loading' | 'ready' | 'error' = 'loading';
 let runner: 'server' | 'browser' = 'browser';
 const listeners = new Set<() => void>();
 // Records this tab is executing (browser-driven mode): their local copy is the truth until they finish
@@ -45,6 +46,9 @@ export function subscribeRecords(listener: () => void): () => void {
 export function getRecordsSnapshot(): OperationRecord[] {
 	return records;
 }
+export function getRecordsStatus(): 'loading' | 'ready' | 'error' {
+	return recordsStatus;
+}
 /** True while this tab is executing a batch itself (Workers): leaving the page would interrupt it. */
 export function isDrivingTransfer(): boolean {
 	return driving.size > 0;
@@ -54,6 +58,7 @@ export function getRunnerMode(): 'server' | 'browser' {
 }
 export function resetOperationRecords(next: OperationRecord[] = []): void {
 	records = next;
+	recordsStatus = 'loading';
 	emit();
 }
 const getRecord = (recordId: string) => records.find((record) => record.id === recordId);
@@ -67,14 +72,24 @@ export async function refreshRecords(): Promise<void> {
 	// A record created here since the request started is not in its answer yet
 	for (const local of records) if (newerHere(local.id) && !merged.some((record) => record.id === local.id)) merged.push(local);
 	records = merged.sort((a, b) => b.createdAt - a.createdAt);
+	recordsStatus = 'ready';
 	emit();
+}
+
+export async function retryRecords(): Promise<void> {
+	try {
+		await refreshRecords();
+	} catch {
+		recordsStatus = 'error';
+		emit();
+	}
 }
 
 // Keep the list fresh while anything shows it: quickly while a batch runs, lazily otherwise, and at once on return to the tab
 let watchers = 0;
 let pollTimer: ReturnType<typeof setTimeout> | undefined;
 async function poll(): Promise<void> {
-	await refreshRecords().catch(() => undefined);
+	await retryRecords();
 	// A hidden tab stops polling; refreshNow restarts it when the tab is shown again
 	if (watchers === 0 || document.visibilityState === 'hidden') return;
 	pollTimer = setTimeout(() => void poll(), records.some((record) => record.active) ? 1500 : 15000);

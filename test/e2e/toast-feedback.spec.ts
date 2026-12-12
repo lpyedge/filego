@@ -7,11 +7,12 @@ import {
 	ownerHeaders,
 	ensureFilesView,
 	createViaNewMenu,
+	revealEntry,
 } from './owner';
 
 test.use({ locale: 'en-US' });
 
-test('operation feedback floats as a dismissible toast', async ({ page, request }) => {
+test('operation feedback floats as a dismissible toast', async ({ page, request }, testInfo) => {
 	const clientIp = randomClientIp();
 	const headers = await ownerHeaders(request, clientIp);
 	const storageId = await ensureE2EProvider(request, headers);
@@ -39,6 +40,7 @@ test('operation feedback floats as a dismissible toast', async ({ page, request 
 	await page.getByRole('button', { name: 'Sign in with password' }).click();
 	await expect(page.getByRole('heading', { name: 'My Files', level: 1 })).toBeVisible();
 	await ensureFilesView(page);
+	await revealEntry(page, fileName);
 
 	// A name already used here is refused inside the dialog, before any request is sent
 	await page.getByRole('button', { name: 'New', exact: true }).click();
@@ -53,7 +55,7 @@ test('operation feedback floats as a dismissible toast', async ({ page, request 
 	await createViaNewMenu(page, 'New folder', `${tag}-dir`);
 	const toast = page.getByRole('status').filter({ hasText: 'Folder created' });
 	await expect(toast).toBeVisible();
-	await page.screenshot({ path: '.temp/e2e-toast.png', fullPage: false });
+	await page.screenshot({ path: testInfo.outputPath('toast.png'), fullPage: false });
 	// Manual close via the X button
 	await toast.getByRole('button', { name: 'Close', exact: true }).click();
 	await expect(toast).toHaveCount(0);

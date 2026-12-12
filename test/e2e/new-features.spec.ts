@@ -173,7 +173,8 @@ test('share title travels from the composer to records, rename and the retrieve 
 
 	// Rename the label in place; the code and the expiry survive it
 	const renamed = `renamed album ${tag}`;
-	await row.getByRole('button', { name: 'Rename' }).click();
+	await row.getByRole('button', { name: 'More actions' }).click();
+	await page.getByRole('menuitem', { name: 'Rename' }).click();
 	const dialog = page.getByRole('dialog', { name: 'Rename' });
 	await dialog.getByRole('textbox').fill(renamed);
 	await dialog.getByRole('button', { name: 'Rename', exact: true }).click();

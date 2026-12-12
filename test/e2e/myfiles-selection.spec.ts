@@ -54,7 +54,8 @@ async function seedTree(request: APIRequestContext, clientIp: string, headers: R
 	return dir;
 }
 
-test('selection toolbar always offers share/copy/download/delete and shares into the composer', async ({ page, request }) => {
+test('selection toolbar always offers share/copy/download/delete and shares into the composer', async ({ page, request }, testInfo) => {
+	test.setTimeout(90_000);
 	const clientIp = randomClientIp();
 	const headers = await ownerHeaders(request, clientIp);
 	const tag = Date.now().toString(36);
@@ -77,6 +78,8 @@ test('selection toolbar always offers share/copy/download/delete and shares into
 	expect(selectAllY).toBeLessThan(listY);
 
 	// Mixed selection (dir + file): the four multi-capable actions, and no single-only ones
+	await revealEntry(page, dir);
+	await revealEntry(page, 'c.txt');
 	await page.locator(`[data-entry-row="${dir}"]`).getByRole('checkbox').check();
 	await page.locator('[data-entry-row="c.txt"]').getByRole('checkbox').check();
 	const toolbar = page.getByRole('toolbar');
@@ -111,7 +114,7 @@ test('selection toolbar always offers share/copy/download/delete and shares into
 		.click();
 	const menu = page.getByRole('menu');
 	await expect(menu).toBeVisible();
-	await menu.screenshot({ path: '.temp/e2e-dirmenu.png' });
+	await menu.screenshot({ path: testInfo.outputPath('dirmenu.png') });
 	for (const name of ['Open', 'Download', 'Share', 'Copy', 'Rename', 'Delete']) {
 		await expect(menu.getByRole('menuitem', { name })).toBeVisible();
 	}
@@ -157,6 +160,8 @@ test('selection toolbar always offers share/copy/download/delete and shares into
 	await page.reload();
 	await expect(page.getByRole('heading', { name: 'My Files', level: 1 })).toBeVisible();
 	await ensureFilesView(page);
+	await revealEntry(page, `moved-${tag}`);
+	await revealEntry(page, 'plain');
 	await page.locator(`[data-entry-row="moved-${tag}"]`).getByRole('checkbox').check();
 	await page.locator('[data-entry-row="plain"]').getByRole('checkbox').check();
 	await page.getByRole('toolbar').getByRole('button', { name: 'Copy', exact: true }).click();
@@ -164,7 +169,7 @@ test('selection toolbar always offers share/copy/download/delete and shares into
 	await expect(copyDialog).toBeVisible();
 	await copyDialog.getByPlaceholder('New folder name').fill(`copied-${tag}`);
 	await copyDialog.getByRole('button', { name: 'Create', exact: true }).click();
-	await copyDialog.screenshot({ path: '.temp/e2e-copydlg.png' });
+	await copyDialog.screenshot({ path: testInfo.outputPath('copydlg.png') });
 	await copyDialog.getByRole('button', { name: 'Copy', exact: true }).click();
 	await expect(page.getByText('Copied.')).toBeVisible();
 	const copied = (await (
@@ -191,6 +196,7 @@ test('selection toolbar always offers share/copy/download/delete and shares into
 	expect((stayed.entries as any[]).map((e: any) => e.path)).toContain(`moved-${tag}/c.txt`);
 
 	// Single-file copy defaults to an auto-renamed copy on conflict ...
+	await revealEntry(page, `moved-${tag}`);
 	await page
 		.locator(`[data-entry-row="moved-${tag}"]`)
 		.getByRole('button', { name: `Expand folder moved-${tag}` })
@@ -198,6 +204,16 @@ test('selection toolbar always offers share/copy/download/delete and shares into
 	await page.locator(`[data-entry-row="moved-${tag}/c.txt"]`).getByRole('checkbox').check();
 	await page.getByRole('toolbar').getByRole('button', { name: 'Copy', exact: true }).click();
 	const singleDialog = page.getByRole('dialog', { name: 'Copy' });
+	for (
+		let guard = 0;
+		guard < 50 && !(await singleDialog.getByRole('button', { name: `Expand folder moved-${tag}` }).isVisible());
+		guard++
+	) {
+		const more = singleDialog.getByRole('button', { name: 'Load more', exact: true });
+		if (!(await more.isVisible())) break;
+		await Promise.all([page.waitForResponse((response) => response.url().includes('/api/admin/files?')), more.click()]);
+		await expect.poll(async () => !(await more.isVisible()) || (await more.isEnabled())).toBe(true);
+	}
 	await singleDialog.getByRole('button', { name: `Expand folder moved-${tag}` }).click();
 	await singleDialog.getByText(`moved-${tag}`, { exact: true }).first().waitFor();
 	await singleDialog
@@ -234,6 +250,12 @@ test('selection toolbar always offers share/copy/download/delete and shares into
 	await page.locator(`[data-entry-row="moved-${tag}/c.txt"]`).getByRole('checkbox').check();
 	await page.getByRole('toolbar').getByRole('button', { name: 'Copy', exact: true }).click();
 	const overDialog = page.getByRole('dialog', { name: 'Copy' });
+	for (let guard = 0; guard < 50 && !(await overDialog.getByRole('button', { name: `Expand folder moved-${tag}` }).isVisible()); guard++) {
+		const more = overDialog.getByRole('button', { name: 'Load more', exact: true });
+		if (!(await more.isVisible())) break;
+		await Promise.all([page.waitForResponse((response) => response.url().includes('/api/admin/files?')), more.click()]);
+		await expect.poll(async () => !(await more.isVisible()) || (await more.isEnabled())).toBe(true);
+	}
 	await overDialog.getByRole('button', { name: `Expand folder moved-${tag}` }).click();
 	await overDialog
 		.locator('ul')

@@ -240,7 +240,7 @@ export function FileManager({
 			if (!enteredOnce.current) {
 				enteredOnce.current = true;
 				// A single mount opens directly; several mounts start at the locations view.
-				if (list.storages.length === 1) {
+				if (initialStorageId === undefined && list.storages.length === 1) {
 					setStorageId(list.storages[0].id);
 					setPath('');
 					setAtLocations(false);
@@ -249,7 +249,7 @@ export function FileManager({
 		} catch (error) {
 			setMessage({ kind: 'error', text: failure(error) });
 		}
-	}, [failure]);
+	}, [failure, initialStorageId]);
 
 	useEffect(() => {
 		void reloadStorages();
@@ -575,6 +575,7 @@ export function FileManager({
 			return;
 		}
 		const jobs = rootItems(entries, storageId, destStorageId, destDir, name, kind, target.capabilities.nativeDirectoryMove === true);
+		setMessage(null);
 		setMoveCopy(null);
 		clearSelection();
 		setBusy(true);

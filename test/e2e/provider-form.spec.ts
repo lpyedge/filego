@@ -12,7 +12,7 @@ async function signIn(page: Page, request: APIRequestContext, clientIp: string) 
 	await expect(page.getByRole('heading', { name: 'My Files', level: 1 })).toBeVisible();
 }
 
-test('provider form: plain permission radios, no credentials section, no local type on Workers', async ({ page, request }) => {
+test('provider form: plain permission radios, no credentials section, no local type on Workers', async ({ page, request }, testInfo) => {
 	const clientIp = randomClientIp();
 	await ownerHeaders(request, clientIp);
 	await signIn(page, request, clientIp);
@@ -32,7 +32,7 @@ test('provider form: plain permission radios, no credentials section, no local t
 	await expect(page.getByText(/own bucket/, { exact: false })).toBeVisible();
 	await expect(page.getByText('Credentials', { exact: true })).toHaveCount(0);
 	await expect(page.getByText(/sealed on this server/i)).toHaveCount(0);
-	await page.screenshot({ path: '.temp/e2e-provider-r2.png' });
+	await page.screenshot({ path: testInfo.outputPath('provider-r2.png') });
 });
 
 for (const decision of ['keep', 'revoke'] as const) {
@@ -58,7 +58,11 @@ for (const decision of ['keep', 'revoke'] as const) {
 		});
 		await signIn(page, request, clientIp);
 		await page.getByRole('button', { name: 'Providers', exact: true }).click();
-		await page.getByRole('listitem').filter({ hasText: storage.name }).getByRole('button', { name: 'Edit', exact: true }).click();
+		await page
+			.getByRole('listitem')
+			.filter({ has: page.getByText(storage.name, { exact: true }) })
+			.getByRole('button', { name: 'Edit', exact: true })
+			.click();
 		const edit = page.getByRole('dialog', { name: `Edit provider ${storage.name}` });
 		await edit.getByRole('button', { name: 'Save', exact: true }).click();
 		const confirm = page.getByRole('dialog', { name: 'Shares affected by this change' });

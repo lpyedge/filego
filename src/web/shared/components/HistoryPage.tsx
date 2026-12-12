@@ -2,6 +2,7 @@ import { PageCard } from '@/components/PageCard';
 import { useCallback, useEffect, useState } from 'react';
 import { Dialog } from '@/components/Dialog';
 import { IconButton } from '@/components/IconButton';
+import { Toast } from '@/components/Toast';
 import { CheckCircleIcon, ClockIcon, HistoryIcon, ListIcon, RetryIcon, SkipIcon, SpinnerIcon, XCircleIcon } from '@/components/Icons';
 import { RowRemoveButton } from '@/components/ShareFileTree';
 import { Button } from '@/components/ui';
@@ -17,6 +18,7 @@ import {
 	getRunnerMode,
 	removeRecord,
 	retryAllRecords,
+	retryRecords,
 	summarizeRecord,
 	retryable,
 	runOperation,
@@ -24,7 +26,7 @@ import {
 	type OperationFileStatus,
 	type OperationRecord,
 } from '@/lib/operation-records';
-import { useOperationRecords } from '../hooks/useOperationRecords';
+import { useOperationRecords, useOperationRecordsStatus } from '../hooks/useOperationRecords';
 
 export function OperationHistoryButton({ onOpen, current = false }: { onOpen: () => void; current?: boolean }) {
 	const { t } = useI18n();
@@ -112,9 +114,11 @@ const transferRaceKeys: Record<string, MessageKey> = {
 export function HistoryPage({ csrfToken }: { csrfToken: string }) {
 	const { t, locale } = useI18n();
 	const records = useOperationRecords();
+	const recordsStatus = useOperationRecordsStatus();
 	const [storages, setStorages] = useState<StorageInfo[]>([]);
 	const [selectedId, setSelectedId] = useState<string | null>(() => records.find((record) => record.active)?.id ?? null);
 	const [filter, setFilter] = useState<StatusFilter>('all');
+	const [actionError, setActionError] = useState(false);
 	useEffect(() => {
 		let cancelled = false;
 		void filesApi
@@ -145,21 +149,30 @@ export function HistoryPage({ csrfToken }: { csrfToken: string }) {
 		try {
 			await retryAllRecords(csrfToken);
 		} catch {
-			// The list shows what the server says next; a failed request changes nothing
+			setActionError(true);
 		} finally {
 			setRetryingAll(false);
 		}
 	};
 	const retry = (record: OperationRecord, indices?: number[]) => {
-		void runOperation(csrfToken, record.id, indices).catch(() => undefined);
+		void runOperation(csrfToken, record.id, indices).catch(() => setActionError(true));
 	};
 	const label = (record: OperationRecord) =>
 		`${t(record.kind === 'move' ? 'myfiles.move' : 'myfiles.copy')} · ${nameOf(record.sourceStorageId)} → ${nameOf(record.destStorageId)}${record.destDir ? `/${record.destDir}` : ''}`;
 	return (
 		<PageCard title={t('myfiles.opHistory')} icon={<HistoryIcon width={20} height={20} />}>
-			{records.length === 0 ? (
+			{actionError && <Toast kind="error" text={t('myfiles.actionFailed')} onClose={() => setActionError(false)} position="top" />}
+			{recordsStatus === 'error' && (
+				<div className="py-4 text-center text-sm text-red-700">
+					<p>{t('myfiles.opLoadFailed')}</p>
+					<Button onClick={() => void retryRecords()}>{t('upload.retry')}</Button>
+				</div>
+			)}
+			{records.length === 0 && recordsStatus === 'loading' ? (
+				<p className="py-6 text-center text-sm text-gray-500">{t('common.loading')}</p>
+			) : records.length === 0 && recordsStatus === 'ready' ? (
 				<p className="py-6 text-center text-sm text-gray-500">{t('myfiles.opHistoryEmpty')}</p>
-			) : (
+			) : records.length > 0 ? (
 				<>
 					<div className="mb-2 flex items-center justify-between gap-2">
 						<p className="text-xs text-gray-500" aria-live="polite">
@@ -179,7 +192,7 @@ export function HistoryPage({ csrfToken }: { csrfToken: string }) {
 									<RetryIcon />
 								</IconButton>
 							)}
-							<Button variant="ghost" size="sm" onClick={() => void clearFinishedRecords(csrfToken).catch(() => undefined)}>
+							<Button variant="ghost" size="sm" onClick={() => void clearFinishedRecords(csrfToken).catch(() => setActionError(true))}>
 								{t('myfiles.opClearFinished')}
 							</Button>
 						</span>
@@ -220,7 +233,7 @@ export function HistoryPage({ csrfToken }: { csrfToken: string }) {
 										<RowRemoveButton
 											label={t('myfiles.opRemove')}
 											title={t('myfiles.opRemove')}
-											onPress={() => void removeRecord(csrfToken, record.id).catch(() => undefined)}
+											onPress={() => void removeRecord(csrfToken, record.id).catch(() => setActionError(true))}
 											disabled={record.active}
 											className="shrink-0"
 										/>
@@ -239,7 +252,7 @@ export function HistoryPage({ csrfToken }: { csrfToken: string }) {
 						})}
 					</ul>
 				</>
-			)}
+			) : null}
 			{selected && (
 				<Dialog title={label(selected)} onClose={() => setSelectedId(null)}>
 					<OperationDetail
@@ -248,7 +261,7 @@ export function HistoryPage({ csrfToken }: { csrfToken: string }) {
 						filter={filter}
 						setFilter={setFilter}
 						active={active}
-						onStop={() => void stopOperation(csrfToken, selected.id).catch(() => undefined)}
+						onStop={() => void stopOperation(csrfToken, selected.id).catch(() => setActionError(true))}
 						onRetryOne={(index) => retry(selected, [index])}
 						onRetryAll={() => retry(selected)}
 					/>

@@ -566,7 +566,7 @@ export default function PortalApp() {
 					onSignedOut={handleSignedOut}
 				/>
 			)}
-			{view === 'shares' && <SharesPage csrfToken={csrfToken} onSignedOut={handleSignedOut} />}
+			{view === 'shares' && <SharesPage csrfToken={csrfToken} onSignedOut={handleSignedOut} onCreateShare={navigateHome} />}
 			{view === 'history' && <HistoryPage csrfToken={csrfToken} />}
 			{view === 'security' && (
 				<SecurityPage csrfToken={csrfToken} onRotated={(token) => setCsrfToken(token)} onSignedOut={handleSignedOut} />

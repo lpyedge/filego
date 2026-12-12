@@ -1,5 +1,5 @@
 import { test, expect, APIRequestContext, Page } from '@playwright/test';
-import { OWNER_PASSWORD, ensureE2EProvider, randomClientIp, useClientAddress, ownerHeaders, ensureFilesView } from './owner';
+import { OWNER_PASSWORD, ensureE2EProvider, randomClientIp, useClientAddress, ownerHeaders, ensureFilesView, revealEntry } from './owner';
 
 test.use({ locale: 'en-US' });
 
@@ -52,7 +52,7 @@ test('copy and move across providers from the storage picker', async ({ page, re
 	await page.reload();
 	await expect(page.getByRole('heading', { name: 'My Files', level: 1 })).toBeVisible();
 	await ensureFilesView(page);
-	await expect(page.locator(`[data-entry-row="${fileName}"]`)).toBeVisible();
+	await revealEntry(page, fileName);
 
 	// Pick the file, open the copy dialog, then jump to the providers root.
 	await page.locator(`[data-entry-row="${fileName}"]`).getByRole('checkbox').check();
@@ -73,11 +73,12 @@ test('copy and move across providers from the storage picker', async ({ page, re
 	await expect(page.getByText('Copied.')).toBeVisible();
 	const copied = (await (await request.get(`/api/admin/files?storageId=xextra-${tag}&path=`, { headers })).json()) as any;
 	expect(copied.entries.map((entry: any) => entry.path)).toContain(fileName);
-	const kept = (await (await request.get(`/api/admin/files?storageId=${storageId}&path=`, { headers })).json()) as any;
-	expect(kept.entries.map((entry: any) => entry.path)).toContain(fileName);
+	const kept = await request.get(`/api/admin/files/stat?storageId=${storageId}&path=${encodeURIComponent(fileName)}`, { headers });
+	expect((await kept.json()).entry.path).toBe(fileName);
 
 	// Move across providers with a rename: the source file must leave its mount.
 	const movedName = `moved-${tag}.txt`;
+	await revealEntry(page, fileName);
 	await page.locator(`[data-entry-row="${fileName}"]`).getByRole('checkbox').check();
 	await page.getByRole('toolbar').getByRole('button', { name: 'Copy', exact: true }).click();
 	const moveDialog = page.getByRole('dialog');
@@ -87,8 +88,10 @@ test('copy and move across providers from the storage picker', async ({ page, re
 	await moveDialog.getByRole('button', { name: new RegExp(`^Extra ${tag}`) }).click();
 	await moveDialog.getByRole('button', { name: 'Move', exact: true }).click();
 	await expect(page.getByText('Moved.')).toBeVisible();
-	const afterMoveSource = (await (await request.get(`/api/admin/files?storageId=${storageId}&path=`, { headers })).json()) as any;
-	expect(afterMoveSource.entries.map((entry: any) => entry.path)).not.toContain(fileName);
+	const afterMoveSource = await request.get(`/api/admin/files/stat?storageId=${storageId}&path=${encodeURIComponent(fileName)}`, {
+		headers,
+	});
+	expect((await afterMoveSource.json()).entry).toBeNull();
 	const afterMoveDest = (await (await request.get(`/api/admin/files?storageId=xextra-${tag}&path=`, { headers })).json()) as any;
 	expect(afterMoveDest.entries.map((entry: any) => entry.path)).toContain(movedName);
 

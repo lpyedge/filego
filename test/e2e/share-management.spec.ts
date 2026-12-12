@@ -180,6 +180,181 @@ test('mobile share bubble opens and closes in each language', async ({ page, req
 	}
 });
 
+test('management pages fit common widths in each language', async ({ page, request }, testInfo) => {
+	await signIn(page, request);
+	for (const language of ['en', 'ja', 'zh']) {
+		for (const view of ['providers', 'history', 'security']) {
+			await page.goto(`/portal/${view}?lang=${language}`);
+			await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+			if (view === 'security') await expect(page.locator('#new-password-help')).toBeVisible();
+			for (const width of [320, 375, 390, 768, 1024, 1440]) {
+				await page.setViewportSize({ width, height: 900 });
+				expect(await noHorizontalScroll(page), `${view} ${language} at ${width}px`).toBe(true);
+				if (width === 320) await page.screenshot({ path: testInfo.outputPath(`${view}-${language}-${width}.png`), fullPage: true });
+			}
+		}
+	}
+});
+
+test('history reports a failed clear without losing records', async ({ page, request }) => {
+	await page.route('**/api/admin/transfers', (route) =>
+		route.fulfill({
+			json: {
+				runner: 'browser',
+				records: [
+					{
+						id: 'test-record',
+						kind: 'copy',
+						createdAt: Date.now(),
+						sourceStorageId: 'r2',
+						destStorageId: 'r2',
+						destDir: '',
+						name: null,
+						overwrite: false,
+						files: [],
+					},
+				],
+			},
+		}),
+	);
+	await page.route('**/api/admin/transfers/clear-finished', (route) => route.fulfill({ status: 500, json: { code: 'UNKNOWN' } }));
+	await signIn(page, request);
+	await page.goto('/portal/history?lang=en');
+	await page.getByRole('button', { name: 'Clear finished' }).click();
+	await expect(page.getByRole('alert')).toContainText('Please try again');
+	await expect(page.getByRole('button', { name: 'Clear finished' })).toBeVisible();
+});
+
+test('history loading failure is not presented as an empty history', async ({ page, request }) => {
+	let failing = true;
+	await page.route('**/api/admin/transfers', (route) =>
+		failing ? route.fulfill({ status: 500, json: { code: 'UNKNOWN' } }) : route.fulfill({ json: { records: [], runner: 'browser' } }),
+	);
+	await signIn(page, request);
+	await page.goto('/portal/history?lang=en');
+	await expect(page.getByText('Could not load transfer history.')).toBeVisible();
+	await expect(page.getByText('No copy or move operations yet.')).toHaveCount(0);
+	failing = false;
+	await page.getByRole('button', { name: 'Try again' }).click();
+	await expect(page.getByText('Could not load transfer history.')).toHaveCount(0);
+	await expect(page.getByText('No copy or move operations yet.')).toBeVisible();
+});
+
+test('failed share edits retain the entered values for retry', async ({ page, request }) => {
+	await signIn(page, request);
+	await page.route('**/api/admin/shares?*', (route) =>
+		route.fulfill({
+			json: {
+				shares: [
+					{
+						sessionId: 'test-share',
+						retrievalCode: 'ABCDEFGH',
+						title: 'Original',
+						createdAt: 1800000000,
+						expiresAt: null,
+						fileCount: 1,
+						dirCount: 0,
+						totalSize: 1,
+					},
+				],
+				cursor: null,
+			},
+		}),
+	);
+	await page.route('**/api/admin/shares/test-share', (route) => route.fulfill({ status: 500, json: { code: 'UNKNOWN' } }));
+	await page.goto('/portal/shares?lang=en');
+	const row = rows(page).first();
+	await row.getByRole('button', { name: 'More actions' }).click();
+	await page.getByRole('menuitem', { name: 'Rename' }).click();
+	const rename = page.getByRole('dialog', { name: 'Rename' });
+	await rename.getByRole('textbox').fill('New name');
+	await rename.getByRole('button', { name: 'Rename' }).click();
+	await expect(page.getByRole('alert')).toContainText('Please try again');
+	await expect(rename.getByRole('textbox')).toHaveValue('New name');
+	await rename.getByRole('button', { name: 'Cancel' }).click();
+	await page.getByRole('alert').getByRole('button').click();
+	await row.getByRole('button', { name: 'More actions' }).click();
+	await page.getByRole('menuitem', { name: 'Set expiry' }).click();
+	const expiry = page.getByRole('dialog', { name: 'Set expiry' });
+	await expiry.getByLabel('Set expiry to').selectOption('3');
+	await expiry.getByRole('button', { name: 'Update' }).click();
+	await expect(page.getByRole('alert')).toContainText('Please try again');
+	await expect(expiry.getByLabel('Set expiry to')).toHaveValue('3');
+});
+
+test('near expiry is described in text and an empty list links to My Files', async ({ page, request }) => {
+	await signIn(page, request);
+	let empty = false;
+	await page.route('**/api/admin/shares?*', (route) =>
+		route.fulfill({
+			json: {
+				shares: empty
+					? []
+					: [
+							{
+								sessionId: 'test-share',
+								retrievalCode: 'ABCDEFGH',
+								title: null,
+								createdAt: 1800000000,
+								expiresAt: Math.floor(Date.now() / 1000) + 86400,
+								fileCount: 1,
+								dirCount: 0,
+								totalSize: 1,
+							},
+						],
+				cursor: null,
+			},
+		}),
+	);
+	await page.goto('/portal/shares?lang=en');
+	await expect(rows(page).first().getByText('Soon')).toBeVisible();
+	empty = true;
+	await page.getByRole('region', { name: 'Share records' }).getByRole('button', { name: 'Refresh' }).click();
+	await expect(page.getByText('No active shares.')).toBeVisible();
+	await page.getByRole('button', { name: 'Go to My Files' }).click();
+	await expect(page.getByRole('heading', { name: 'My Files' })).toBeVisible();
+});
+
+test('share list failures preserve context and allow retry', async ({ page, request }) => {
+	await signIn(page, request);
+	let firstAttempts = 0;
+	let nextAttempts = 0;
+	await page.route('**/api/admin/shares?*', (route) => {
+		const next = route.request().url().includes('cursor=');
+		const attempt = next ? ++nextAttempts : ++firstAttempts;
+		if (attempt === 1) return route.fulfill({ status: 500, json: { code: 'UNKNOWN' } });
+		return route.fulfill({
+			json: {
+				shares: [
+					{
+						sessionId: next ? 'second' : 'first',
+						retrievalCode: next ? 'ABCDEFGJ' : 'ABCDEFGH',
+						title: null,
+						createdAt: 1800000000,
+						expiresAt: null,
+						fileCount: 1,
+						dirCount: 0,
+						totalSize: 1,
+					},
+				],
+				cursor: next ? null : 'next-page',
+			},
+		});
+	});
+	await page.goto('/portal/shares?lang=en');
+	await expect(page.getByRole('alert')).toBeVisible();
+	await page.getByRole('alert').getByRole('button').click();
+	await expect(page.getByText('Could not load your shares. Please try again.')).toBeVisible();
+	await page.getByRole('button', { name: 'Try again' }).click();
+	await expect(rows(page)).toHaveCount(1);
+	await page.getByRole('button', { name: 'Load more' }).click();
+	await expect(page.getByRole('alert')).toBeVisible();
+	await expect(rows(page)).toHaveCount(1);
+	await page.getByRole('alert').getByRole('button').click();
+	await page.getByRole('button', { name: 'Load more' }).click();
+	await expect(rows(page)).toHaveCount(2);
+});
+
 test('an empty list says so', async ({ page, request }) => {
 	await signIn(page, request);
 	await page.getByRole('button', { name: 'Share records' }).click();

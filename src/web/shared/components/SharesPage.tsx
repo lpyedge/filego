@@ -23,6 +23,7 @@ interface SharesPageProps {
 	csrfToken: string;
 	// The Owner session is gone (expired or ended elsewhere): the page goes back to sign-in
 	onSignedOut: () => void;
+	onCreateShare: () => void;
 }
 
 const EXTEND_OPTIONS: {
@@ -40,12 +41,13 @@ const EXTEND_OPTIONS: {
 
 // Share records as a full page (was a modal). The key icon + copy-code action were removed:
 // only the link copy remains, alongside extend / revoke.
-export function SharesPage({ csrfToken, onSignedOut }: SharesPageProps) {
+export function SharesPage({ csrfToken, onSignedOut, onCreateShare }: SharesPageProps) {
 	const { t, locale } = useI18n();
 	const [shares, setShares] = useState<ShareRecord[] | null>(null);
 	const [cursor, setCursor] = useState<string | null>(null);
 	const [loading, setLoading] = useState(true);
 	const [loadFailed, setLoadFailed] = useState(false);
+	const [loadMoreFailed, setLoadMoreFailed] = useState(false);
 	const [message, setMessage] = useState<{ kind: 'error' | 'ok'; text: string } | null>(null);
 	const [busyId, setBusyId] = useState<string | null>(null);
 	const [pendingRevoke, setPendingRevoke] = useState<ShareRecord | null>(null);
@@ -107,11 +109,13 @@ export function SharesPage({ csrfToken, onSignedOut }: SharesPageProps) {
 			try {
 				const page = await sharesApi.list(from);
 				setLoadFailed(false);
+				setLoadMoreFailed(false);
 				setShares((current) => (replace || !current ? page.shares : [...current, ...page.shares]));
 				setCursor(page.cursor);
 				if (replace) setMessage(null);
 			} catch (error) {
 				if (replace) setLoadFailed(true);
+				else setLoadMoreFailed(true);
 				setMessage({
 					kind: 'error',
 					text: error instanceof AuthRequestError && error.status !== 401 ? t('shares.loadFailed') : failure(error),
@@ -130,8 +134,8 @@ export function SharesPage({ csrfToken, onSignedOut }: SharesPageProps) {
 	// Every row on screen was revoked but the server has more: keep going instead of showing an empty list. Not after a
 	// failed load: nothing would change, so it would ask again at once, forever; "Load more" stays there to retry.
 	useEffect(() => {
-		if (shares !== null && shares.length === 0 && cursor && !loading && message?.kind !== 'error') load(cursor, false);
-	}, [shares, cursor, loading, load, message]);
+		if (shares !== null && shares.length === 0 && cursor && !loading && !loadMoreFailed) load(cursor, false);
+	}, [shares, cursor, loading, load, loadMoreFailed]);
 
 	const copy = async (id: string, text: string) => {
 		if (!(await copyText(text))) {
@@ -343,6 +347,7 @@ export function SharesPage({ csrfToken, onSignedOut }: SharesPageProps) {
 												? t('retrieve.expiresNever')
 												: t('retrieve.expires', { date: new Date(share.expiresAt * 1000).toLocaleDateString(locale, dateFormat) })}
 										</span>
+										{remaining !== null && remaining < 3 * 86400 && <span className="ml-1 text-amber-700">{t('shares.expiringSoon')}</span>}
 									</span>
 								</p>
 							</div>
@@ -369,6 +374,11 @@ export function SharesPage({ csrfToken, onSignedOut }: SharesPageProps) {
 				moreLabel={t('shares.loadMore')}
 				loadingMore={loading}
 			/>
+			{shares !== null && shares.length === 0 && !cursor && !loading && (
+				<div className="mt-3 text-center">
+					<Button onClick={onCreateShare}>{t('shares.createShare')}</Button>
+				</div>
+			)}
 
 			{pendingRename && (
 				<PromptDialog

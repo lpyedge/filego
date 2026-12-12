@@ -392,12 +392,16 @@ export function SecurityPage({ csrfToken, onRotated, onSignedOut }: SecurityPage
 					<input
 						type="password"
 						aria-label={t('security.newPassword')}
-						placeholder={t('security.newPasswordHelp')}
+						aria-describedby="new-password-help"
+						placeholder={t('security.newPassword')}
 						autoComplete="new-password"
 						value={newPassword}
 						onChange={(event) => setNewPassword(event.target.value)}
 						className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
 					/>
+					<p id="new-password-help" className="text-xs text-gray-600">
+						{t('security.newPasswordHelp')}
+					</p>
 					<input
 						type="password"
 						aria-label={t('security.confirmNewPassword')}

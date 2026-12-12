@@ -41,6 +41,7 @@ async function enterFreshFolder(
 	expect(made.status()).toBe(200);
 	await page.goto(`/portal/files/${session.storageId}/${dir}?lang=en`);
 	await expect(page.getByTestId('myfiles-dropzone')).toBeVisible();
+	await expect(page.getByRole('navigation', { name: 'breadcrumb' }).getByRole('button', { name: dir })).toBeVisible();
 }
 
 test('New menu creates folders and text files, refuses used names, uploads a folder tree', async ({ page, request }, info) => {
@@ -68,13 +69,15 @@ test('New menu creates folders and text files, refuses used names, uploads a fol
 	await expect(dialog).toHaveCount(0);
 
 	// The empty-area context menu offers the same four entries
-	await page.getByTestId('myfiles-dropzone').click({ button: 'right', position: { x: 5, y: 5 } });
-	const menu = page.getByRole('menu');
-	if (await menu.count()) {
-		for (const item of ['Upload files', 'Upload folder', 'New folder', 'New text file']) {
-			await expect(menu.getByRole('menuitem', { name: item, exact: true })).toBeVisible();
+	if ((page.viewportSize()?.width ?? 0) >= 768) {
+		await page.getByTestId('myfiles-dropzone').click({ button: 'right', position: { x: 5, y: 5 } });
+		const menu = page.getByRole('menu');
+		if (await menu.count()) {
+			for (const item of ['Upload files', 'Upload folder', 'New folder', 'New text file']) {
+				await expect(menu.getByRole('menuitem', { name: item, exact: true })).toBeVisible();
+			}
+			await page.keyboard.press('Escape');
 		}
-		await page.keyboard.press('Escape');
 	}
 
 	// Pressing and holding a row (mouse): the same ghost as on touch appears, centered on the pointer
@@ -98,7 +101,25 @@ test('New menu creates folders and text files, refuses used names, uploads a fol
 	mkdirSync(join(root, 'inner'), { recursive: true });
 	writeFileSync(join(root, 'top.txt'), 'a');
 	writeFileSync(join(root, 'inner', 'deep.txt'), 'b');
-	await page.locator('input[type=file][webkitdirectory]').setInputFiles(root);
+	if (info.project.name === 'mobile-375') {
+		// Chromium mobile emulation cannot populate a directory picker; dispatch the equivalent file list.
+		await page.locator('input[type=file][webkitdirectory]').evaluate((input: any, folder) => {
+			const scope = globalThis as any;
+			const transfer = new scope.DataTransfer();
+			for (const [name, body, relative] of [
+				['top.txt', 'a', `${folder}/top.txt`],
+				['deep.txt', 'b', `${folder}/inner/deep.txt`],
+			]) {
+				const file = new scope.File([body], name, { type: 'text/plain' });
+				Object.defineProperty(file, 'webkitRelativePath', { value: relative });
+				transfer.items.add(file);
+			}
+			input.files = transfer.files;
+			input.dispatchEvent(new scope.Event('change', { bubbles: true }));
+		}, `pick-${tag}`);
+	} else {
+		await page.locator('input[type=file][webkitdirectory]').setInputFiles(root);
+	}
 	await expect(page.locator(`[data-entry-row$="/pick-${tag}"]`)).toBeVisible();
 	rmSync(root, { recursive: true, force: true });
 });

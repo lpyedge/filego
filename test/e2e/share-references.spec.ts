@@ -130,6 +130,7 @@ test('a dropped folder stages as one live root and deletes as a whole', async ({
 	await signIn(page, request);
 
 	// Dropping the folder stages one live root (not a snapshot of its children)
+	await revealEntry(page, 'plans');
 	await dropIntoComposer(page, storageId, { path: 'plans', name: 'plans', kind: 'directory' });
 	const composer = page.getByRole('complementary', { name: 'New share' });
 	await expect(composer.getByText('Shared items (1)')).toBeVisible();

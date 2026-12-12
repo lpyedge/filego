@@ -1,6 +1,6 @@
 import { test, expect, APIRequestContext, Page } from '@playwright/test';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { OWNER_PASSWORD, ensureE2EProvider, randomClientIp, useClientAddress, ownerHeaders, ensureFilesView } from './owner';
+import { OWNER_PASSWORD, ensureE2EProvider, randomClientIp, useClientAddress, ownerHeaders, ensureFilesView, revealEntry } from './owner';
 
 test.use({ locale: 'en-US' });
 
@@ -58,7 +58,7 @@ test('dragging local files onto My Files shows a dashed dropzone and uploads on 
 	const name = `dropped-${Date.now().toString(36)}.txt`;
 	await dropFiles(page, [{ name, content: 'dropped-by-playwright' }]);
 	await expect(page.getByText('Upload complete.')).toBeVisible();
-	await expect(page.locator(`[data-entry-row="${name}"]`)).toBeVisible();
+	await revealEntry(page, name);
 });
 
 test('dropping a local folder recreates its structure, including empty subfolders', async ({ page, request }) => {
@@ -91,7 +91,7 @@ test('dropping a local folder recreates its structure, including empty subfolder
 	await page.waitForTimeout(300);
 	await session.send('Input.dispatchDragEvent', { ...at, type: 'drop' });
 	await expect(page.getByText('Upload complete.')).toBeVisible();
-	await expect(page.locator(`[data-entry-row="${dir}"]`)).toBeVisible();
+	await revealEntry(page, dir);
 
 	// The tree exists server-side: inner file kept, empty subfolder materialized.
 	const storageId = ((await (await request.get('/api/admin/storages', { headers })).json()) as any).storages[0].id as string;

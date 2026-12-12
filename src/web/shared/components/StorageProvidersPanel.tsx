@@ -247,7 +247,6 @@ export function StorageProvidersPanel({
 										onClick={() => void test(storage)}
 										disabled={!storage.available || probe.state === 'testing' || rcloneDown}
 										align="right"
-										className="[--iconbtn-size:1.75rem]"
 									>
 										<RefreshIcon />
 									</IconButton>
@@ -256,7 +255,6 @@ export function StorageProvidersPanel({
 										onClick={() => openEdit(storage)}
 										disabled={rcloneDown}
 										align="right"
-										className="[--iconbtn-size:1.75rem]"
 									>
 										<EditIcon />
 									</IconButton>
@@ -264,7 +262,6 @@ export function StorageProvidersPanel({
 										label={pendingDelete === storage.id ? t('myfiles.providerConfirmDelete') : t('myfiles.providerDelete')}
 										onClick={() => void remove(storage).catch(() => setFormError(t('myfiles.actionFailed')))}
 										align="right"
-										className="[--iconbtn-size:1.75rem]"
 									>
 										<TrashIcon width={20} height={20} className="text-red-600" />
 									</IconButton>
