@@ -1,6 +1,6 @@
 /**
  * Upload limits. Enforced by the Worker; the frontend mirrors them only to give early feedback.
- * Changing a number here changes what is accepted; keep docs/API.md in step.
+ * Changing a number here changes what is accepted.
  */
 const MiB = 1024 * 1024;
 const GiB = 1024 * MiB;

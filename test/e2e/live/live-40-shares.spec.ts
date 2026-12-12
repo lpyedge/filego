@@ -95,7 +95,8 @@ test('shares: create from My Files, retrieve, download, revoke', async ({ page, 
 	await expect(page.getByRole('heading', { name: 'Share records' })).toBeVisible();
 	const row = await findShareRow(page, code);
 	await expect(row).toBeVisible();
-	await row.getByRole('button', { name: 'Revoke', exact: true }).click();
+	await row.getByRole('button', { name: 'More actions' }).click();
+	await page.getByRole('menuitem', { name: 'Revoke', exact: true }).click();
 	const dialog = page.getByRole('dialog');
 	await dialog.getByRole('button', { name: 'Revoke', exact: true }).click();
 	await expect(page.getByText(/Share revoked/)).toBeVisible();
@@ -155,8 +156,9 @@ test('share expiry can be extended and shortened from Share records, then revoke
 	await expect(row).toBeVisible();
 	const before = await row.textContent();
 	const extendDialog = async (choice: string) => {
-		await row.getByRole('button', { name: 'Extend expiry' }).click();
-		const dialog = page.getByRole('dialog', { name: 'Extend expiry' });
+		await row.getByRole('button', { name: 'More actions' }).click();
+		await page.getByRole('menuitem', { name: 'Set expiry' }).click();
+		const dialog = page.getByRole('dialog', { name: 'Set expiry' });
 		await dialog.getByLabel('Set expiry to').selectOption(choice);
 		await dialog.getByRole('button', { name: 'Update', exact: true }).click();
 		await expect(page.getByText('Expiry updated.')).toBeVisible();
@@ -166,12 +168,12 @@ test('share expiry can be extended and shortened from Share records, then revoke
 	expect(after).not.toBe(before);
 	// And back down again: shortening works the same way.
 	await extendDialog('1');
-	const shorter = await row.textContent();
-	expect(shorter).not.toBe(after);
+	await expect.poll(() => row.textContent()).not.toBe(after);
 	// A permanent share can be shortened too.
 	await extendDialog('-1');
 	// Cleanup: revoke the extended share (the suite leaves one other live share).
-	await row.getByRole('button', { name: 'Revoke', exact: true }).click();
+	await row.getByRole('button', { name: 'More actions' }).click();
+	await page.getByRole('menuitem', { name: 'Revoke', exact: true }).click();
 	await page.getByRole('dialog').getByRole('button', { name: 'Revoke', exact: true }).click();
 	await expect(page.getByText(/Share revoked/)).toBeVisible();
 });

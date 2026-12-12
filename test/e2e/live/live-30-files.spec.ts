@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
-import { writeFileSync, mkdirSync, rmSync, readFileSync } from 'node:fs';
+import { writeFileSync, mkdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import { apiHeaders, expectTransferSettled, openProvider } from './helpers';
 import { createViaNewMenu } from '../owner';
 
@@ -7,7 +8,7 @@ test.use({ locale: 'en-US' });
 
 const REVIEW_ID = 'e2e-review';
 
-test('files: mkdir, upload, list, preview, edit, download', async ({ page, request }) => {
+test('files: mkdir, upload, list, preview, edit, download', async ({ page, request }, testInfo) => {
 	const headers = await apiHeaders(request);
 	// Clean leftovers from previous runs so the run is repeatable.
 	for (const p of ['hello.txt', 'live-up-hello.txt', 'docs', 'nest']) {
@@ -21,8 +22,9 @@ test('files: mkdir, upload, list, preview, edit, download', async ({ page, reque
 	await expect(page.locator('[data-entry-row="docs"]')).toBeVisible();
 
 	// Real file upload through the file chooser (entry takes the file name).
-	mkdirSync('/tmp/opencode/live-up', { recursive: true });
-	writeFileSync('/tmp/opencode/live-up/hello.txt', 'hello live e2e');
+	const uploadDir = testInfo.outputPath('upload');
+	mkdirSync(uploadDir, { recursive: true });
+	writeFileSync(path.join(uploadDir, 'hello.txt'), 'hello live e2e');
 	const [chooser] = await Promise.all([
 		page.waitForEvent('filechooser'),
 		(async () => {
@@ -30,14 +32,14 @@ test('files: mkdir, upload, list, preview, edit, download', async ({ page, reque
 			await page.getByRole('menuitem', { name: 'Upload files', exact: true }).click();
 		})(),
 	]);
-	await chooser.setFiles('/tmp/opencode/live-up/hello.txt');
+	await chooser.setFiles(path.join(uploadDir, 'hello.txt'));
 	await expect(page.getByText('Upload complete.')).toBeVisible();
 	await expect(page.locator('[data-entry-row="hello.txt"]')).toBeVisible();
-	rmSync('/tmp/opencode/live-up', { recursive: true, force: true });
 
 	// Genuine OS-level folder drop (structure + empty subfolders preserved).
-	mkdirSync('/tmp/opencode/live-drop/nest/empty', { recursive: true });
-	writeFileSync('/tmp/opencode/live-drop/nest/inner.txt', 'inside-a-dropped-folder');
+	const dropDir = testInfo.outputPath('drop', 'nest');
+	mkdirSync(path.join(dropDir, 'empty'), { recursive: true });
+	writeFileSync(path.join(dropDir, 'inner.txt'), 'inside-a-dropped-folder');
 	const dropzone = page.getByTestId('myfiles-dropzone');
 	const box = await dropzone.boundingBox();
 	if (!box) throw new Error('no dropzone box');
@@ -45,14 +47,13 @@ test('files: mkdir, upload, list, preview, edit, download', async ({ page, reque
 	const at = {
 		x: box.x + 10,
 		y: box.y + 10,
-		data: { items: [], files: ['/tmp/opencode/live-drop/nest'], dragOperationsMask: 1 },
+		data: { items: [], files: [dropDir], dragOperationsMask: 1 },
 	};
 	await session.send('Input.dispatchDragEvent', { ...at, type: 'dragEnter' });
 	await page.waitForTimeout(300);
 	await session.send('Input.dispatchDragEvent', { ...at, type: 'drop' });
 	await expect(page.getByText('Upload complete.')).toBeVisible();
 	await expect(page.locator('[data-entry-row="nest"]')).toBeVisible();
-	rmSync('/tmp/opencode/live-drop', { recursive: true, force: true });
 
 	// Preview, edit, save (via the row's More actions menu).
 	await page.getByRole('button', { name: 'hello.txt · More actions', exact: true }).click();

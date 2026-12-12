@@ -14,7 +14,7 @@ export async function confirmProviderChange(env: Env, storageId: string, choice:
 		for (const share of page.shares) {
 			const manifest = await readManifest(env.R2_STORAGE, share.retrievalCode);
 			const source = manifest?.source;
-			if (source?.kind === 'reference' && source.entries.some((entry) => (entry.storageId ?? source.storageId) === storageId)) {
+			if (source?.kind === 'reference' && source.entries.some((entry) => entry.storageId === storageId)) {
 				affected.push({ sessionId: share.sessionId, title: share.title });
 			}
 		}

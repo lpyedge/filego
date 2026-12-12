@@ -403,6 +403,12 @@ describe('mixed chests: staged uploads always download, references follow their 
 		});
 		expect(complete.status).toBe(200);
 		const { retrievalCode } = (await complete.json()) as { retrievalCode: string };
+		const storedManifest = await env.R2_STORAGE.get(`codes/${retrievalCode}`);
+		expect(storedManifest).not.toBeNull();
+		if (!storedManifest) throw new Error('Share manifest was not saved');
+		const source = ((await storedManifest.json()) as any).source;
+		expect(source.storageId).toBeUndefined();
+		expect(source.entries.map((entry: { storageId: string }) => entry.storageId).sort()).toEqual(['photos', 'r2']);
 		const listed = (await (await retrieve(retrievalCode)).json()) as {
 			files: { fileId: string; filename: string; alive?: boolean }[];
 			chestToken: string;

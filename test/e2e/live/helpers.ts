@@ -1,12 +1,13 @@
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { readFileSync, existsSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 
-/** Owner password: explicit env first, then the deployment's initial-password file. */
+/** Test instance credentials are supplied by the isolated runner. */
 export function livePassword(): string {
 	const fromEnv = process.env.LIVE_PASSWORD;
 	if (fromEnv) return fromEnv;
-	const fromFile = process.env.LIVE_PASSWORD_FILE ?? '/mnt/dev/FileGo/data/state/auth/initial-owner-password.txt';
-	if (existsSync(fromFile)) return readFileSync(fromFile, 'utf8').trim();
+	const fromFile = process.env.LIVE_PASSWORD_FILE;
+	if (fromFile && existsSync(fromFile)) return readFileSync(fromFile, 'utf8').trim();
 	throw new Error('Set LIVE_PASSWORD (or LIVE_PASSWORD_FILE) to the live instance owner password');
 }
 
@@ -17,10 +18,11 @@ export interface LiveHeaders {
 	'Content-Type': string;
 }
 
-const API_SESSION_FILE = '.temp/live-api.json';
+const API_SESSION_FILE = path.join(process.env.FILEGO_LIVE_DIR ?? '.temp/live-unconfigured', 'api-session.json');
 
 function baseOrigin(): string {
-	return process.env.LIVE_URL ?? 'https://10.0.0.8:8790';
+	if (!process.env.LIVE_URL || !process.env.FILEGO_LIVE_DIR) throw new Error('Run live tests through the isolated Docker runner');
+	return process.env.LIVE_URL;
 }
 
 /** One cached API session per suite run (logins are rate-limited): retry once on 401. */
@@ -92,10 +94,8 @@ export async function mkdirServerDir(
 	name: string,
 ): Promise<string> {
 	const created = await request.post('/api/admin/storages/local-tree', { headers, data: { parent, name } });
-	if (created.status() !== 200) {
-		// Already exists from a previous run: reuse it.
-		return `${parent}/${name}`.replace(/\/\//g, '/');
-	}
+	if (created.status() === 409) return `${parent}/${name}`.replace(/\/\//g, '/');
+	if (created.status() !== 200) throw new Error(`Creating test directory failed (${created.status()}): ${await created.text()}`);
 	return ((await created.json()) as { path: string }).path;
 }
 

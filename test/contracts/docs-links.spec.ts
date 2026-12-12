@@ -29,7 +29,7 @@ const GUIDES = ['DEPLOYMENT.md', 'DEPLOYMENT.zh-Hant.md', 'DEPLOYMENT.ja.md'];
 
 describe('docs: placeholders and the deploy button', () => {
 	it('finds the documents', () => {
-		for (const name of [...READMES, ...GUIDES, 'docs/OPERATIONS.md', 'docs/ARCHITECTURE.md', 'docs/SCREENSHOTS.md']) {
+		for (const name of [...READMES, ...GUIDES]) {
 			expect(files.has(name), name).toBe(true);
 		}
 	});
@@ -122,11 +122,11 @@ describe('docs: install and sign-in explained the same way in every language', (
 		for (const [name, pattern] of Object.entries(statements)) expect(files.get(name), name).toMatch(pattern);
 	});
 
-	it('links to the actual infrastructure acceptance guide', () => {
+	it('documents deployment and isolated verification in each language', () => {
 		for (const name of READMES) expect(files.get(name), name).toContain('Cloudflare');
-		expect(files.get('README.md')).toContain('docs/REMOTE_ACCEPTANCE.md');
-		expect(files.get('README.zh-Hant.md')).toContain('docs/REMOTE_ACCEPTANCE.zh-Hant.md');
-		expect(files.get('README.ja.md')).toContain('docs/REMOTE_ACCEPTANCE.ja.md');
+		expect(files.get('DEPLOYMENT.md')).toContain('isolated');
+		expect(files.get('DEPLOYMENT.zh-Hant.md')).toContain('隔離');
+		expect(files.get('DEPLOYMENT.ja.md')).toContain('隔離');
 	});
 
 	it('names the same install command everywhere', () => {

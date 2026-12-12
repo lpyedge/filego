@@ -13,7 +13,7 @@ export const BOOTSTRAP_MARKER_KEY = 'auth/bootstrap-marker';
 export const OFFLINE_RESET_UNSUPPORTED =
 	'Resetting the Owner password offline is not possible: the password record is keyed with a secret that only the ' +
 	'Worker holds, so a tool with R2 access alone cannot write a record the Worker would accept. Nothing was read or ' +
-	'changed. Sign in and use Security settings > Change password. If no sign-in method works at all, see docs/RECOVERY.md.';
+	'changed. Sign in and use Security settings > Change password. If no sign-in method works at all, see DEPLOYMENT.md.';
 
 /** Refuses, before touching `storage`. Kept so existing callers fail with an explanation, never with a false success. */
 export async function recoverPassword(..._ignored) {
@@ -26,7 +26,7 @@ export async function recoverPassword(..._ignored) {
  * no password is involved here. The next setup still needs the deployment's own setup password. `storage` supplies
  * hasMarker() -> boolean, readOwner() -> { body } | null and clearMarker(). Storage without conditional deletes
  * (wrangler) can only check that the Owner is still absent just before deleting, so the caller must pause the
- * sign-in entrances for the maintenance window (docs/RECOVERY.md).
+ * sign-in entrances for the maintenance window (DEPLOYMENT.md).
  */
 export async function recoverBootstrap(storage) {
 	if (!(await storage.hasMarker())) {

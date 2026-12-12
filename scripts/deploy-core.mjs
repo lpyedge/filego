@@ -73,7 +73,7 @@ export function decide(state) {
 	if (state.markerExists && !state.ownerExists) {
 		throw new DeployRefusal(
 			'recovery-required',
-			'First setup was started on this bucket but never finished (a setup marker exists and no Owner). Nothing was changed. Recover it first: see docs/RECOVERY.md.',
+			'First setup was started on this bucket but never finished (a setup marker exists and no Owner). Nothing was changed. Recover it first: see DEPLOYMENT.md.',
 		);
 	}
 	if (state.ownerExists) {

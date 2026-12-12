@@ -29,7 +29,11 @@ test('local provider full CRUD through the form', async ({ page, request }) => {
 	await page.getByPlaceholder('photos').fill(TMP_ID);
 	await page.getByPlaceholder('/mnt/files').fill(dir);
 	await page.getByRole('radio', { name: 'Writable', exact: true }).check();
-	await page.getByRole('button', { name: 'Add', exact: true }).click();
+	const [created] = await Promise.all([
+		page.waitForResponse((response) => response.url().endsWith('/api/admin/storages') && response.request().method() === 'POST'),
+		page.getByRole('button', { name: 'Add', exact: true }).click(),
+	]);
+	expect(created.status(), await created.text()).toBe(201);
 	await expect(page.getByText(TMP_ID, { exact: true }).first()).toBeVisible();
 
 	// Probe works on the new mount.
@@ -58,6 +62,7 @@ test('local provider full CRUD through the form', async ({ page, request }) => {
 });
 
 test('Connect rclone is enabled after install+enable with no reload', async ({ page }) => {
+	test.skip(process.env.FILEGO_LIVE_RCLONE !== '1', 'Optional rclone image is not available');
 	await page.goto('/portal/?lang=en');
 	await page.getByRole('button', { name: 'Providers', exact: true }).click();
 	// Regression: the button used to stay disabled until a full page reload
@@ -67,6 +72,7 @@ test('Connect rclone is enabled after install+enable with no reload', async ({ p
 });
 
 test('rclone wizard opens, lists backends and closes cleanly', async ({ page }) => {
+	test.skip(process.env.FILEGO_LIVE_RCLONE !== '1', 'Optional rclone image is not available');
 	await page.goto('/portal/?lang=en');
 	await page.getByRole('button', { name: 'Providers', exact: true }).click();
 	await page.getByRole('button', { name: 'Connect rclone', exact: true }).click();
@@ -90,6 +96,14 @@ test('leave one review provider with content for the owner', async ({ page, requ
 	await page.getByPlaceholder('photos').fill(REVIEW_ID);
 	await page.getByPlaceholder('/mnt/files').fill(dir);
 	await page.getByRole('radio', { name: 'Writable', exact: true }).check();
-	await page.getByRole('button', { name: 'Add', exact: true }).click();
+	const [response] = await Promise.all([
+		page.waitForResponse((result) => result.url().endsWith('/api/admin/storages') && result.request().method() === 'POST'),
+		page.getByRole('button', { name: 'Add', exact: true }).click(),
+	]);
+	if (response.status() === 409) {
+		await page.getByRole('button', { name: 'Revoke shares and change' }).click();
+	} else {
+		expect(response.status(), await response.text()).toBe(201);
+	}
 	await expect(page.getByText(REVIEW_ID, { exact: true }).first()).toBeVisible();
 });

@@ -577,7 +577,7 @@ export async function handleCreateReferenceShare(request: Request, env: Env): Pr
 				expiresAt,
 				validityDays,
 				...(title !== undefined ? { title } : {}),
-				source: { kind: 'reference', storageId, entries },
+				source: { kind: 'reference', entries },
 			},
 			dataBucket(env),
 		);

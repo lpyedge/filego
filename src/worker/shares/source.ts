@@ -7,7 +7,6 @@ import { resolveStorage } from '../storages';
 import type { ChestFile, ChestManifest, Env, LiveReferenceEntry, ReferenceLocation } from '../types';
 import { generateUUID, isValidUUID } from '../utils';
 
-/** Normalize without expanding old file lists into a broader directory permission. */
 export function referenceEntries(manifest: ChestManifest): LiveReferenceEntry[] {
 	const source = manifest.source;
 	if (!source || source.kind === 'share-owned') return [];
@@ -47,7 +46,7 @@ export async function collectReferences(env: Env, storageId: string, items: Arra
 		entries.push({ fileId, path, kind: entry.kind, size: entry.size ?? 0, storageId: resolved.info.id });
 		files.push(fileInfo(fileId, name, entry));
 	}
-	return { entries, files, storageId: resolved.info.id };
+	return { entries, files };
 }
 
 /** A locator can only descend from the explicitly shared root, never from the provider root. */
@@ -60,7 +59,7 @@ export function referenceTarget(
 	const root = referenceEntries(manifest).find((entry) => entry.fileId === rootId);
 	const display = manifest.files.find((file) => file.fileId === rootId);
 	if (!root || !display) return null;
-	const storageId = root.storageId ?? (manifest.source?.kind === 'reference' ? manifest.source.storageId : undefined);
+	const storageId = root.storageId;
 	if (!storageId) return null;
 	const rootPath = validatePath(root.path);
 	if (!location) return { storageId, path: rootPath, filename: display.filename, kind: root.kind ?? 'file' };

@@ -13,7 +13,7 @@
 	"auth.setupFailed": "這次無法完成首次設定，沒有任何變更，請再試一次。",
 	"auth.setupInitializing": "正在完成首次設定，請幾秒後再試。",
 	"auth.setupPasswordMissing": "此安裝尚未完成初次設定的啟用，因此沒有人能登入。部署的人需要重新執行部署（見 DEPLOYMENT.md）。",
-	"auth.setupRecoveryRequired": "首次設定被中斷。部署此安裝的人需要進行恢復（見 docs/RECOVERY.md）。",
+	"auth.setupRecoveryRequired": "首次設定被中斷。部署此安裝的人需要進行恢復（見 DEPLOYMENT.md）。",
 	"auth.setupRetry": "再試一次",
 	"code.AUTH_INVALID_CREDENTIALS": "資料不符，請確認後再試一次。",
 	"code.AUTH_METHOD_DISABLED": "此登入方式已關閉。",

@@ -13,7 +13,7 @@
 	"auth.setupFailed": "First setup could not be completed this time. Nothing was changed; please try again.",
 	"auth.setupInitializing": "Finishing the first setup. Try again in a few seconds.",
 	"auth.setupPasswordMissing": "This installation is not ready for first setup yet, so nobody can sign in. The person who deployed it needs to run the deploy again (see DEPLOYMENT.md).",
-	"auth.setupRecoveryRequired": "First setup was interrupted. The person who deployed this installation needs to recover it (docs/RECOVERY.md).",
+	"auth.setupRecoveryRequired": "First setup was interrupted. The person who deployed this installation needs to recover it (DEPLOYMENT.md).",
 	"auth.setupRetry": "Try again",
 	"code.AUTH_INVALID_CREDENTIALS": "That did not match. Check it and try again.",
 	"code.AUTH_METHOD_DISABLED": "That sign-in method is switched off.",

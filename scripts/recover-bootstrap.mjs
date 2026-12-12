@@ -6,14 +6,14 @@
 //
 //   node scripts/recover-bootstrap.mjs --bucket filego
 //
-// See docs/RECOVERY.md.
+// See DEPLOYMENT.md.
 import { BOOTSTRAP_MARKER_KEY, OWNER_KEY, recoverBootstrap } from './recovery-core.mjs';
 import { wranglerDelete, wranglerGet } from './recovery-io.mjs';
 
 const USAGE = `Usage: node scripts/recover-bootstrap.mjs --bucket <r2-bucket>
 
 Removes the setup marker when first setup was interrupted (marker present, no owner record), so setup can run again.
-Needs wrangler to be logged in with access to the bucket. Pause the public sign-in pages during the run (docs/RECOVERY.md).`;
+Needs wrangler to be logged in with access to the bucket. Pause the public sign-in pages during the run (DEPLOYMENT.md).`;
 
 function parseArgs(argv) {
 	const args = { bucket: null, help: false };

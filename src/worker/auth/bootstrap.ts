@@ -10,7 +10,7 @@
  *   2. the marker is written with If-None-Match, so only one request can ever claim setup
  *   3. the owner record is created with If-None-Match
  * A stopped attempt is finished with the same credential on the next request. If step 3 fails the marker stays and
- * setup never reopens by itself: the deployer clears the marker with scripts/recover-bootstrap.mjs (docs/RECOVERY.md).
+ * setup never reopens by itself: the deployer clears the marker with scripts/recover-bootstrap.mjs (DEPLOYMENT.md).
  * An existing owner always closes setup for good; nothing here can change or replace it.
  */
 import { dataRoot } from './keyring';

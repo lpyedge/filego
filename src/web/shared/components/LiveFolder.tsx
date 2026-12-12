@@ -138,11 +138,7 @@ function LiveDirNode({
 				glyph={<TreeRowGlyph kind="directory" toggle={<FolderToggleButton open={open} name={displayName} onToggle={toggle} />} />}
 				body={<RowBody name={displayName} kind="directory" meta={{ modifiedAt: modifiedAt ?? null }} onPress={toggle} />}
 				actions={
-					<DownloadIconButton
-						label={t('retrieve.download')}
-						disabled={bundleBusy}
-						onPress={() => onBundle({ rootId, path }, bundleName)}
-					/>
+					<DownloadIconButton label={t('retrieve.download')} disabled={bundleBusy} onPress={() => onBundle({ rootId, path }, bundleName)} />
 				}
 			/>
 			{open && (

@@ -329,9 +329,7 @@ export function FilePreviewModal({ csrfToken, storageId, entry, kind, gallery, o
 									limit: formatBytes(TEXT_VIEW_LIMIT_BYTES, locale, { zero: t('size.zero'), bytes: t('size.bytes') }),
 								})}
 							</p>
-							<Button onClick={downloadWhole}>
-								{t('myfiles.download')}
-							</Button>
+							<Button onClick={downloadWhole}>{t('myfiles.download')}</Button>
 						</div>
 					) : (
 						<div>

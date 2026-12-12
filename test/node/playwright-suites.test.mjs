@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createRequire } from 'node:module';
+import process from 'node:process';
 
 const run = promisify(execFile);
 const require = createRequire(import.meta.url);

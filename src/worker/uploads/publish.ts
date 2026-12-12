@@ -29,7 +29,7 @@ export async function handleCompleteUpload(request: Request, env: Env, sessionId
 
 	// Dropped manager paths become references owned by no session bytes: live path
 	// references. They may span several providers; every entry names its own storage.
-	let references: { entries: LiveReferenceEntry[]; files: ChestFile[]; storageId: string } | null = null;
+	let references: { entries: LiveReferenceEntry[]; files: ChestFile[] } | null = null;
 	if (referencePaths !== undefined && !Array.isArray(referencePaths)) throw new ApiError(400, 'INVALID_REQUEST', 'Invalid reference list');
 	if (referencePaths !== undefined && referencePaths.length > 0) {
 		if (!Array.isArray(referencePaths) || referencePaths.length > LIMITS.maxBatchOperations) {
@@ -46,17 +46,15 @@ export async function handleCompleteUpload(request: Request, env: Env, sessionId
 		}
 		const entries: LiveReferenceEntry[] = [];
 		const files: ChestFile[] = [];
-		let firstStorageId: string | null = null;
 		let total = 0;
 		for (const [storageId, paths] of byStorage) {
-			if (firstStorageId === null) firstStorageId = storageId;
 			const collected = await collectReferences(env, storageId, paths);
 			total += collected.entries.length;
 			if (total > LIMITS.maxFilesPerSession) throw new ApiError(413, 'TOO_MANY_FILES', 'Too many referenced items');
 			entries.push(...collected.entries);
 			files.push(...collected.files);
 		}
-		references = { entries, files, storageId: firstStorageId as string };
+		references = { entries, files };
 	}
 
 	if (fileIds.length === 0 && (!references || references.files.length === 0)) {
@@ -82,7 +80,6 @@ export async function handleCompleteUpload(request: Request, env: Env, sessionId
 				? {
 						source: {
 							kind: 'reference' as const,
-							storageId: references.storageId,
 							entries: references.entries,
 						},
 					}

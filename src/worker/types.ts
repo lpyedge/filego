@@ -37,9 +37,8 @@ export interface LiveReferenceEntry {
 	fileId: string;
 	path: string;
 	size: number;
-	/** Owning provider. Always set on write; readers fall back to the
-	 * share-level storageId for manifests written before multi-provider shares. */
-	storageId?: string;
+	/** Owning provider. */
+	storageId: string;
 }
 
 /** Share-owned uploads and live path references may coexist. Directory references are resolved on demand. */
@@ -47,9 +46,6 @@ export type ChestSource =
 	| { kind: 'share-owned' }
 	| {
 			kind: 'reference';
-			/** Legacy default: every entry carried this storage. Entries now name
-			 * their own storage; this stays as the fallback for old manifests. */
-			storageId: string;
 			entries: LiveReferenceEntry[];
 	  };
 

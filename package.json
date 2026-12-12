@@ -26,6 +26,7 @@
 		"format": "prettier --write .",
 		"format:check": "prettier --check .",
 		"test:e2e": "playwright test",
+		"test:live:docker": "bash scripts/test-live-docker.sh",
 		"screenshots": "node scripts/capture-screenshots.mjs",
 		"setup:local": "node scripts/setup-local.mjs",
 		"password:local": "node scripts/local-password.mjs",

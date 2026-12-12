@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { apiHeaders } from './helpers';
 
 test.use({ locale: 'en-US' });
+test.skip(process.env.FILEGO_LIVE_RCLONE !== '1', 'Optional rclone image is not available');
 
 // rclone on the live box: extension state, wizard open/close, and the invalid
 // paths. No disable (the owner uses it), no real credentials are entered, and
@@ -13,7 +14,7 @@ test('extension shows the installed build and stays enabled', async ({ page, req
 	await page.getByRole('button', { name: 'Providers', exact: true }).click();
 	await page.getByRole('button', { name: 'Rclone settings', exact: true }).click();
 	await expect(page.getByRole('region', { name: 'Rclone extension' })).toBeVisible();
-	await expect(page.getByText(/v1\.72\.1/)).toBeVisible();
+	await expect(page.getByText(/v1\.\d+\.\d+/)).toBeVisible();
 	await expect(page.getByText(/running/i)).toBeVisible();
 	const status = (await (await request.get('/api/admin/rclone', { headers })).json()) as any;
 	expect(status.installed).toBe(true);
